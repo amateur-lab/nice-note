@@ -1,11 +1,14 @@
 package com.nicenote.data.repository
 
+import androidx.paging.PagingSource
 import com.nicenote.data.local.dao.CounterpartyDao
 import com.nicenote.data.local.dao.DebtDao
 import com.nicenote.data.local.dao.LedgerEntryDao
 import com.nicenote.data.local.dao.TransferGroupDao
 import com.nicenote.data.local.entity.toDomain
 import com.nicenote.data.local.entity.toItem
+import com.nicenote.data.local.model.RecentRecordRow
+import com.nicenote.data.paging.MappingPagingSource
 import com.nicenote.data.transaction.TransactionManager
 import com.nicenote.domain.model.AdjustmentInput
 import com.nicenote.domain.model.DebtInput
@@ -166,33 +169,40 @@ class TransactionRepositoryImpl @Inject constructor(
             }
         }
 
-    override fun observeRecentRecords(limit: Int): Flow<List<RecentRecord>> =
-        transferGroupDao.observeRecent(limit).map { rows ->
-            rows.map { row ->
-                val tradeSide = if (row.semanticType == SemanticType.INVEST_TRADE) {
-                    when (row.entryDirection) {
-                        EntryDirection.CREDIT -> TradeSide.BUY
-                        EntryDirection.DEBIT -> TradeSide.SELL
-                        null -> null
-                    }
-                } else {
-                    null
-                }
-
-                RecentRecord(
-                    id = row.id,
-                    semanticType = row.semanticType,
-                    category = row.category,
-                    subCategoryId = row.subCategoryId,
-                    note = row.note,
-                    occurredAtEpoch = row.occurredAtEpoch,
-                    amountCents = row.amountCents,
-                    accountNames = row.accountNames
-                        .split(",")
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() },
-                    tradeSide = tradeSide,
-                )
-            }
+    override fun recentRecordsPagingSource(): PagingSource<Int, RecentRecord> =
+        // 逐页把 Room 投影转换为领域模型，原 Key 与失效通知保持不变。
+        MappingPagingSource(transferGroupDao.recentRecordsPagingSource()) { row ->
+            row.toRecentRecord()
         }
+}
+
+/**
+ * 主界面最近记录投影 → 领域模型。
+ * 投资交易的买卖方向由单条现金分录方向还原：买入 CREDIT，卖出 DEBIT。
+ */
+private fun RecentRecordRow.toRecentRecord(): RecentRecord {
+    val tradeSide = if (semanticType == SemanticType.INVEST_TRADE) {
+        when (entryDirection) {
+            EntryDirection.CREDIT -> TradeSide.BUY
+            EntryDirection.DEBIT -> TradeSide.SELL
+            null -> null
+        }
+    } else {
+        null
+    }
+
+    return RecentRecord(
+        id = id,
+        semanticType = semanticType,
+        category = category,
+        subCategoryId = subCategoryId,
+        note = note,
+        occurredAtEpoch = occurredAtEpoch,
+        amountCents = amountCents,
+        accountNames = accountNames
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() },
+        tradeSide = tradeSide,
+    )
 }

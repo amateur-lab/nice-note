@@ -6,15 +6,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,16 +35,21 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nicenote.domain.model.Account
+import androidx.paging.LoadState
+import androidx.paging.PagingData
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.RecentRecord
@@ -49,20 +59,23 @@ import com.nicenote.presentation.record.RecordEditDialog
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.displayName
 import com.nicenote.presentation.util.formatCents
+import kotlinx.coroutines.flow.flowOf
 
 @Composable
 fun AccountListRoute(
-    onAccountClick: (String) -> Unit = {},
+    onNetAssetsClick: () -> Unit = {},
     onManageCategoriesClick: () -> Unit = {},
     viewModel: AccountListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val recentRecords = viewModel.recentRecords.collectAsLazyPagingItems()
     var isRecordDialogVisible by rememberSaveable { mutableStateOf(false) }
     // null 表示新增；非 null 表示编辑对应交易组
     var editingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     AccountListScreen(
         uiState = uiState,
+        recentRecords = recentRecords,
         onAddAccountClick = viewModel::onAddAccountClick,
         onDismissAddDialog = viewModel::onAddAccountDismiss,
         onConfirmAddAccount = viewModel::addAccount,
@@ -74,7 +87,7 @@ fun AccountListRoute(
             editingGroupId = groupId
             isRecordDialogVisible = true
         },
-        onAccountClick = onAccountClick,
+        onNetAssetsClick = onNetAssetsClick,
         onManageCategoriesClick = onManageCategoriesClick,
     )
 
@@ -93,13 +106,14 @@ fun AccountListRoute(
 @Composable
 fun AccountListScreen(
     uiState: AccountListUiState,
+    recentRecords: LazyPagingItems<RecentRecord>,
     onAddAccountClick: () -> Unit = {},
     onDismissAddDialog: () -> Unit = {},
     onConfirmAddAccount: (String, Long, AccountType, Long?, Int?, Int?) -> Unit =
         { _, _, _, _, _, _ -> },
     onCreateRecordClick: () -> Unit = {},
     onRecordItemClick: (String) -> Unit = {},
-    onAccountClick: (String) -> Unit = {},
+    onNetAssetsClick: () -> Unit = {},
     onManageCategoriesClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -144,20 +158,16 @@ fun AccountListScreen(
             }
         },
     ) { innerPadding ->
-        when {
-            uiState.isLoading -> CenteredHint(
+        if (uiState.isLoading) {
+            CenteredHint(
                 text = "加载中…",
                 modifier = Modifier.padding(innerPadding),
             )
-            uiState.accounts.isEmpty() && uiState.recentRecords.isEmpty() -> CenteredHint(
-                text = "暂无账户，点击右下角 + 新增",
-                modifier = Modifier.padding(innerPadding),
-            )
-            else -> AccountList(
-                accounts = uiState.accounts,
-                recentRecords = uiState.recentRecords,
-                subCategoryNames = uiState.subCategoryNames,
-                onAccountClick = onAccountClick,
+        } else {
+            RecentRecordList(
+                uiState = uiState,
+                recentRecords = recentRecords,
+                onNetAssetsClick = onNetAssetsClick,
                 onRecordItemClick = onRecordItemClick,
                 modifier = Modifier.padding(innerPadding),
             )
@@ -175,87 +185,137 @@ fun AccountListScreen(
 }
 
 @Composable
-private fun AccountList(
-    accounts: List<Account>,
-    recentRecords: List<RecentRecord>,
-    subCategoryNames: Map<String, String>,
-    onAccountClick: (String) -> Unit,
+private fun RecentRecordList(
+    uiState: AccountListUiState,
+    recentRecords: LazyPagingItems<RecentRecord>,
+    onNetAssetsClick: () -> Unit,
     onRecordItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 读取 LazyPagingItems 快照状态：翻页或数据失效时 Compose 自动重组。
+    // distinctBy(id) 兜底：交易组 id 唯一，避免翻页瞬间的重复项造成 LazyColumn key 冲突。
+    val loadedRecords = (0 until recentRecords.itemCount)
+        .mapNotNull { index -> recentRecords[index] }
+        .distinctBy { it.id }
+    val groups = groupRecentRecordsByDate(loadedRecords)
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        // 底部留白，避免最后一行被 FAB 遮挡
+        // 底部留白 88dp，保证 FAB 不遮挡最后一条流水。
         contentPadding = PaddingValues(bottom = 88.dp),
     ) {
-        items(items = accounts, key = { "account-${it.id}" }) { account ->
-            AccountRow(
-                account = account,
-                onClick = { onAccountClick(account.id) },
+        item(key = "net-assets-card") {
+            NetAssetsCard(
+                netAssetsCents = uiState.netAssetsCents,
+                onClick = onNetAssetsClick,
             )
-            HorizontalDivider()
         }
-        if (recentRecords.isNotEmpty()) {
-            item(key = "recent-records-header") {
-                SectionHeader(text = "最近记录")
-            }
-            groupRecentRecordsByDate(recentRecords).forEach { group ->
-                item(key = "record-date-${group.date}") {
-                    DateGroupHeader(text = group.label)
+        item(key = "recent-records-header") {
+            SectionHeader(text = "最近记录")
+        }
+
+        when {
+            recentRecords.loadState.refresh is LoadState.Loading &&
+                recentRecords.itemCount == 0 -> {
+                item(key = "recent-records-loading") {
+                    PagingLoadingFooter()
                 }
-                items(items = group.records, key = { "record-${it.id}" }) { record ->
-                    RecentRecordRow(
-                        record = record,
-                        subCategoryNames = subCategoryNames,
-                        onClick = { onRecordItemClick(record.id) },
-                    )
-                    HorizontalDivider()
+            }
+
+            recentRecords.loadState.refresh is LoadState.Error &&
+                recentRecords.itemCount == 0 -> {
+                item(key = "recent-records-error") {
+                    PagingErrorFooter(onRetry = recentRecords::retry)
+                }
+            }
+
+            recentRecords.itemCount == 0 -> {
+                item(key = "recent-records-empty") {
+                    EmptyRecentRecordsHint(hasAccounts = uiState.hasAccounts)
+                }
+            }
+
+            else -> {
+                groups.forEach { group ->
+                    item(key = "record-date-${group.date}") {
+                        DateGroupHeader(text = group.label)
+                    }
+                    items(items = group.records, key = { "record-${it.id}" }) { record ->
+                        RecentRecordRow(
+                            record = record,
+                            subCategoryNames = uiState.subCategoryNames,
+                            onClick = { onRecordItemClick(record.id) },
+                        )
+                        HorizontalDivider()
+                    }
+                }
+
+                when (val append = recentRecords.loadState.append) {
+                    is LoadState.Loading -> {
+                        item(key = "recent-records-append-loading") {
+                            PagingLoadingFooter()
+                        }
+                    }
+
+                    is LoadState.Error -> {
+                        item(key = "recent-records-append-error") {
+                            PagingErrorFooter(onRetry = recentRecords::retry)
+                        }
+                    }
+
+                    // 没有更多数据时 PagingSource 返回 null nextKey，不再发起请求。
+                    is LoadState.NotLoading -> Unit
                 }
             }
         }
     }
 }
 
+/**
+ * 全局资产卡片：横跨屏幕的大字净资产。点击直接切换到“账户透视”Tab。
+ */
 @Composable
-private fun AccountRow(
-    account: Account,
+private fun NetAssetsCard(
+    netAssetsCents: Long,
     onClick: () -> Unit,
 ) {
-    Row(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = account.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (account.enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            if (!account.enabled) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "已停用",
+                    text = "净资产：${formatCents(netAssetsCents)}",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (netAssetsCents < 0) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "查看账户透视",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = "前往账户透视",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(
-            text = formatCents(account.balanceCents),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Icon(
-            imageVector = Icons.Filled.KeyboardArrowRight,
-            contentDescription = "查看账户详情",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -349,6 +409,55 @@ private fun DateGroupHeader(text: String) {
 }
 
 @Composable
+private fun EmptyRecentRecordsHint(hasAccounts: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (hasAccounts) {
+                "暂无记录，点击右上角“记一笔”开始记账"
+            } else {
+                "暂无账户，点击右下角 + 新增账户"
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PagingLoadingFooter() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(24.dp),
+            strokeWidth = 2.dp,
+        )
+    }
+}
+
+@Composable
+private fun PagingErrorFooter(onRetry: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        TextButton(onClick = onRetry) {
+            Text(text = "加载失败，点击重试")
+        }
+    }
+}
+
+@Composable
 private fun CenteredHint(
     text: String,
     modifier: Modifier = Modifier,
@@ -367,61 +476,43 @@ private fun CenteredHint(
     }
 }
 
+private fun previewRecentRecords(): List<RecentRecord> = listOf(
+    RecentRecord(
+        id = "tg-1",
+        semanticType = SemanticType.EXPENSE,
+        category = Category.EXPENSE,
+        subCategoryId = "food",
+        note = "午饭",
+        occurredAtEpoch = System.currentTimeMillis(),
+        amountCents = 3_500L,
+        accountNames = listOf("银行信用卡"),
+    ),
+    RecentRecord(
+        id = "tg-2",
+        semanticType = SemanticType.CREDIT_CARD_REPAY,
+        category = Category.CREDIT_CARD_REPAY,
+        subCategoryId = null,
+        note = "",
+        occurredAtEpoch = System.currentTimeMillis() - 86_400_000L,
+        amountCents = 50_000L,
+        accountNames = listOf("招商银行借记卡", "银行信用卡"),
+    ),
+)
+
 @Preview(showBackground = true, widthDp = 400, heightDp = 720)
 @Composable
 private fun AccountListScreenPreview() {
+    val recordsFlow = remember { flowOf(PagingData.from(previewRecentRecords())) }
+    val records = recordsFlow.collectAsLazyPagingItems()
     NiceNoteTheme {
         AccountListScreen(
             uiState = AccountListUiState(
-                accounts = listOf(
-                    Account(
-                        id = "1",
-                        type = AccountType.BANK_DEBIT,
-                        name = "招商银行借记卡",
-                        balanceCents = 12_345_67L,
-                        creditLimitCents = null,
-                        billingDay = null,
-                        dueDay = null,
-                        enabled = true,
-                        createdAt = 0L,
-                    ),
-                    Account(
-                        id = "2",
-                        type = AccountType.CREDIT,
-                        name = "银行信用卡",
-                        balanceCents = 500_00L,
-                        creditLimitCents = 5_000_00L,
-                        billingDay = 5,
-                        dueDay = 20,
-                        enabled = true,
-                        createdAt = 1L,
-                    ),
-                ),
-                recentRecords = listOf(
-                    RecentRecord(
-                        id = "tg-1",
-                        semanticType = SemanticType.EXPENSE,
-                        category = Category.EXPENSE,
-                        subCategoryId = "food",
-                        note = "午饭",
-                        occurredAtEpoch = System.currentTimeMillis(),
-                        amountCents = 3_500L,
-                        accountNames = listOf("银行信用卡"),
-                    ),
-                    RecentRecord(
-                        id = "tg-2",
-                        semanticType = SemanticType.CREDIT_CARD_REPAY,
-                        category = Category.CREDIT_CARD_REPAY,
-                        subCategoryId = null,
-                        note = "",
-                        occurredAtEpoch = System.currentTimeMillis() - 86_400_000L,
-                        amountCents = 50_000L,
-                        accountNames = listOf("招商银行借记卡", "银行信用卡"),
-                    ),
-                ),
+                netAssetsCents = 44_298_90L,
+                hasAccounts = true,
                 subCategoryNames = mapOf("food" to "饮食"),
                 isLoading = false,
             ),
+            recentRecords = records,
         )
     }
 }
@@ -429,7 +520,16 @@ private fun AccountListScreenPreview() {
 @Preview(showBackground = true, widthDp = 400, heightDp = 720)
 @Composable
 private fun AccountListScreenEmptyPreview() {
+    val recordsFlow = remember { flowOf(PagingData.from(emptyList<RecentRecord>())) }
+    val records = recordsFlow.collectAsLazyPagingItems()
     NiceNoteTheme {
-        AccountListScreen(uiState = AccountListUiState(isLoading = false))
+        AccountListScreen(
+            uiState = AccountListUiState(
+                netAssetsCents = 0L,
+                hasAccounts = false,
+                isLoading = false,
+            ),
+            recentRecords = records,
+        )
     }
 }

@@ -75,7 +75,12 @@ dependencies {
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
+    // Room 的 PagingSource 支持由 room-paging 提供，版本跟随 Room。
+    implementation(libs.room.paging)
     ksp(libs.room.compiler)
+
+    implementation(libs.androidx.paging.runtime)
+    implementation(libs.androidx.paging.compose)
 
     testImplementation(libs.junit)
 

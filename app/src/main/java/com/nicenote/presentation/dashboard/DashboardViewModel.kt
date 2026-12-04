@@ -141,14 +141,8 @@ private fun DashboardData.toUiState(
     subCategoryNames: Map<String, String>,
     selectedRange: DashboardTimeRange,
 ): DashboardUiState {
-    // 总资产 = 借记卡 + 现金 + 投资账户现金（应收款不计入，technical-design.md §6）。
-    // 总负债 = 信用卡当前欠款 + 未结清借入债务（应还款）。两者均为快照。
-    val totalAssetsCents = accounts
-        .filter { it.type != AccountType.CREDIT }
-        .sumOf { it.balanceCents }
-    val totalLiabilitiesCents = accounts
-        .filter { it.type == AccountType.CREDIT }
-        .sumOf { it.balanceCents } + debtSummary.payableCents
+    // 总资产/总负债/净资产为当前快照，口径与主界面资产卡片共用（technical-design.md §6）。
+    val snapshot = assetSnapshot()
 
     val groups = accountGroupOrder.mapNotNull { type ->
         val members = accounts.filter { it.type == type }
@@ -169,9 +163,9 @@ private fun DashboardData.toUiState(
 
     return DashboardUiState(
         isLoading = false,
-        totalAssetsCents = totalAssetsCents,
-        totalLiabilitiesCents = totalLiabilitiesCents,
-        netAssetsCents = totalAssetsCents - totalLiabilitiesCents,
+        totalAssetsCents = snapshot.totalAssetsCents,
+        totalLiabilitiesCents = snapshot.totalLiabilitiesCents,
+        netAssetsCents = snapshot.netAssetsCents,
         rangeOption = selectedRange.option,
         customStartDate = selectedRange.customStartDate,
         customEndDate = selectedRange.customEndDate,

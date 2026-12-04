@@ -1,5 +1,6 @@
 package com.nicenote.domain.repository
 
+import androidx.paging.PagingSource
 import com.nicenote.domain.model.AdjustmentInput
 import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.LedgerEntryDraft
@@ -42,7 +43,11 @@ interface TransactionRepository {
 
     suspend fun getRecordDetail(groupId: String): RecordDetail?
 
-    fun observeRecentRecords(limit: Int): Flow<List<RecentRecord>>
+    /**
+     * 最近记录分页数据源。Key 为 Room 生成的分页偏移量；每页大小由 Pager 决定，
+     * 交易组 id 在查询结果中唯一，作为列表项稳定 Key。
+     */
+    fun recentRecordsPagingSource(): PagingSource<Int, RecentRecord>
 
     /** 最近支出记录，供退款/报销表单选择关联原支出。 */
     fun observeRecentExpenses(limit: Int): Flow<List<RecentExpense>>

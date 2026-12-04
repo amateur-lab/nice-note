@@ -13,7 +13,34 @@ data class DashboardData(
     val incomeCategories: List<CategoryAmount>,
     val investmentSummary: InvestmentSummary = InvestmentSummary(),
     val debtSummary: DebtSummary = DebtSummary(),
-)
+) {
+
+    /**
+     * 当前资产/负债快照（technical-design.md §6），主界面净资产卡片与账户透视共用：
+     * 总资产 = 借记卡 + 现金 + 投资账户现金余额；总负债 = 信用卡欠款 + 未结清应还款。
+     * 与统计区间无关，切换收支区间不影响该结果。
+     */
+    fun assetSnapshot(): AssetSnapshot {
+        val totalAssetsCents = accounts
+            .filter { it.type != AccountType.CREDIT }
+            .sumOf { it.balanceCents }
+        val totalLiabilitiesCents = accounts
+            .filter { it.type == AccountType.CREDIT }
+            .sumOf { it.balanceCents } + debtSummary.payableCents
+        return AssetSnapshot(
+            totalAssetsCents = totalAssetsCents,
+            totalLiabilitiesCents = totalLiabilitiesCents,
+        )
+    }
+}
+
+/** 账户资产快照：净资产 = 总资产 − 总负债。 */
+data class AssetSnapshot(
+    val totalAssetsCents: Long,
+    val totalLiabilitiesCents: Long,
+) {
+    val netAssetsCents: Long get() = totalAssetsCents - totalLiabilitiesCents
+}
 
 /**
  * 投资透视：所有投资账户当前余额合计（快照）+
