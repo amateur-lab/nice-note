@@ -74,7 +74,7 @@ fun DashboardScreen(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit = {},
     onRangeOptionSelected: (DashboardRangeOption) -> Unit = {},
-    onCustomRangeSelected: (LocalDate, LocalDate) -> Unit = {},
+    onCustomRangeSelected: (LocalDate, LocalDate) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var showDateRangePicker by rememberSaveable { mutableStateOf(false) }
