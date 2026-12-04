@@ -1,7 +1,9 @@
 package com.nicenote.di
 
 import com.nicenote.data.repository.AccountRepositoryImpl
+import com.nicenote.data.repository.TransactionRepositoryImpl
 import com.nicenote.domain.repository.AccountRepository
+import com.nicenote.domain.repository.TransactionRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -15,4 +17,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindAccountRepository(impl: AccountRepositoryImpl): AccountRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTransactionRepository(
+        impl: TransactionRepositoryImpl,
+    ): TransactionRepository
 }

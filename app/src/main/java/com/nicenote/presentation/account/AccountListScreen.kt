@@ -11,14 +11,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -27,6 +33,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
+import com.nicenote.presentation.record.RecordEditDialog
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.formatCents
 
@@ -35,24 +42,43 @@ fun AccountListRoute(
     viewModel: AccountListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var isRecordDialogVisible by rememberSaveable { mutableStateOf(false) }
+
     AccountListScreen(
         uiState = uiState,
         onAddAccountClick = viewModel::onAddAccountClick,
         onDismissAddDialog = viewModel::onAddAccountDismiss,
         onConfirmAddAccount = viewModel::addAccount,
+        onRecordClick = { isRecordDialogVisible = true },
     )
+
+    if (isRecordDialogVisible) {
+        RecordEditDialog(onDismiss = { isRecordDialogVisible = false })
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountListScreen(
     uiState: AccountListUiState,
     onAddAccountClick: () -> Unit = {},
     onDismissAddDialog: () -> Unit = {},
     onConfirmAddAccount: (String, Long, AccountType) -> Unit = { _, _, _ -> },
+    onRecordClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text(text = "NiceNote") },
+                actions = {
+                    TextButton(onClick = onRecordClick) {
+                        Text(text = "记一笔")
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = onAddAccountClick) {
                 Icon(
