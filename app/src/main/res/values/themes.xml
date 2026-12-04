@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose 全量 UI，使用平台无 ActionBar 主题作为窗口底座 -->
+    <style name="Theme.NiceNote" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

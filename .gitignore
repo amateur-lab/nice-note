@@ -1,0 +1,17 @@
+# Gradle
+.gradle/
+build/
+
+# Local configuration (machine-specific, do not commit)
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Kotlin
+.kotlin/
