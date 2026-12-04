@@ -27,6 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nicenote.presentation.account.AccountListRoute
+import com.nicenote.presentation.dashboard.DashboardRoute
 
 private enum class MainTab(
     val route: String,
@@ -82,7 +83,7 @@ fun NiceNoteApp() {
                 AccountListRoute()
             }
             composable(MainTab.OVERVIEW.route) {
-                PlaceholderScreen(title = "账户透视")
+                DashboardRoute()
             }
             composable(MainTab.EXPORT.route) {
                 PlaceholderScreen(title = "导出备份")

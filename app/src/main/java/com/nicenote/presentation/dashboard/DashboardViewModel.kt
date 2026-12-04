@@ -1,0 +1,129 @@
+package com.nicenote.presentation.dashboard
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nicenote.domain.model.Account
+import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.DashboardData
+import com.nicenote.domain.usecase.GetDashboardUseCase
+import com.nicenote.presentation.record.subCategoryLabel
+import com.nicenote.presentation.util.displayName
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import java.time.Instant
+import java.time.ZoneId
+import javax.inject.Inject
+
+data class DashboardUiState(
+    val isLoading: Boolean = true,
+    val totalAssetsCents: Long = 0,
+    val totalLiabilitiesCents: Long = 0,
+    val netAssetsCents: Long = 0,
+    val monthLabel: String = "",
+    val monthlySummary: MonthlySummaryUiState = MonthlySummaryUiState(),
+    val categoryExpenses: List<CategoryExpenseUiState> = emptyList(),
+    val accountGroups: List<AccountGroupUiState> = emptyList(),
+)
+
+data class MonthlySummaryUiState(
+    val incomeCents: Long = 0,
+    val expenseCents: Long = 0,
+    val balanceCents: Long = 0,
+)
+
+data class CategoryExpenseUiState(
+    val subCategoryId: String?,
+    val label: String,
+    val amountCents: Long,
+    val percent: Int,
+)
+
+data class AccountGroupUiState(
+    val type: AccountType,
+    val title: String,
+    val accounts: List<Account>,
+    val totalCents: Long,
+)
+
+private val accountGroupOrder = listOf(
+    AccountType.BANK_DEBIT,
+    AccountType.CASH,
+    AccountType.CREDIT,
+    AccountType.INVESTMENT,
+)
+
+@HiltViewModel
+class DashboardViewModel @Inject constructor(
+    getDashboard: GetDashboardUseCase,
+) : ViewModel() {
+
+    val uiState: StateFlow<DashboardUiState> = getDashboard()
+        .map { it.toUiState() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = DashboardUiState(),
+        )
+}
+
+private fun DashboardData.toUiState(): DashboardUiState {
+    // 总资产 = 借记卡 + 现金 + 投资账户余额；总负债 = 信用卡当前欠款。
+    // 投资持仓市值与借入债务尚未建模，待对应切片接入后扩展。
+    val totalAssetsCents = accounts
+        .filter { it.type != AccountType.CREDIT }
+        .sumOf { it.balanceCents }
+    val totalLiabilitiesCents = accounts
+        .filter { it.type == AccountType.CREDIT }
+        .sumOf { it.balanceCents }
+
+    val groups = accountGroupOrder.mapNotNull { type ->
+        val members = accounts.filter { it.type == type }
+        if (members.isEmpty()) {
+            null
+        } else {
+            AccountGroupUiState(
+                type = type,
+                title = type.displayName(),
+                accounts = members,
+                totalCents = members.sumOf { it.balanceCents },
+            )
+        }
+    }
+
+    val month = Instant.ofEpochMilli(monthStartEpoch).atZone(ZoneId.systemDefault())
+    val categoryTotalCents = categoryExpenses.sumOf { it.amountCents }
+    val categoryItems = categoryExpenses.map { category ->
+        CategoryExpenseUiState(
+            subCategoryId = category.subCategoryId,
+            label = subCategoryLabel(category.subCategoryId)
+                ?: category.subCategoryId
+                ?: "未分类",
+            amountCents = category.amountCents,
+            percent = if (categoryTotalCents > 0) {
+                ((category.amountCents * 100 + categoryTotalCents / 2) / categoryTotalCents)
+                    .toInt()
+                    .coerceIn(0, 100)
+            } else {
+                0
+            },
+        )
+    }
+
+    return DashboardUiState(
+        isLoading = false,
+        totalAssetsCents = totalAssetsCents,
+        totalLiabilitiesCents = totalLiabilitiesCents,
+        netAssetsCents = totalAssetsCents - totalLiabilitiesCents,
+        monthLabel = "${month.year}年${month.monthValue}月",
+        monthlySummary = MonthlySummaryUiState(
+            incomeCents = monthlySummary.incomeCents,
+            expenseCents = monthlySummary.expenseCents,
+            balanceCents = monthlySummary.balanceCents,
+        ),
+        categoryExpenses = categoryItems,
+        accountGroups = groups,
+    )
+}

@@ -6,6 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.nicenote.data.local.entity.TransferGroupEntity
 import com.nicenote.data.local.model.RecentRecordRow
+import com.nicenote.data.local.model.SemanticTotalRow
+import com.nicenote.data.local.model.SubCategoryExpenseRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -45,4 +47,47 @@ interface TransferGroupDao {
         """,
     )
     fun observeRecent(limit: Int): Flow<List<RecentRecordRow>>
+
+    /**
+     * 月度收支汇总：按语义类型聚合 startEpoch（含）至 endEpoch（不含）内的收入、支出、退款金额。
+     * 退款在 Repository 层按负支出处理（BR-07）。
+     */
+    @Query(
+        """
+        SELECT g.semantic_type AS semantic_type,
+               SUM(e.amount_cents) AS total_cents
+        FROM transfer_groups g
+        INNER JOIN ledger_entries e ON e.group_id = g.id
+        WHERE g.semantic_type IN ('INCOME', 'EXPENSE', 'REFUND')
+          AND g.occurred_at_epoch >= :startEpoch
+          AND g.occurred_at_epoch < :endEpoch
+        GROUP BY g.semantic_type
+        """,
+    )
+    fun observeMonthlyTotals(
+        startEpoch: Long,
+        endEpoch: Long,
+    ): Flow<List<SemanticTotalRow>>
+
+    /**
+     * 月度支出类别占比：按 sub_category_id 聚合 startEpoch（含）至 endEpoch（不含）内的支出金额，降序。
+     * sub_category_id 为 NULL 的支出单独成组。
+     */
+    @Query(
+        """
+        SELECT g.sub_category_id AS sub_category_id,
+               SUM(e.amount_cents) AS total_cents
+        FROM transfer_groups g
+        INNER JOIN ledger_entries e ON e.group_id = g.id
+        WHERE g.semantic_type = 'EXPENSE'
+          AND g.occurred_at_epoch >= :startEpoch
+          AND g.occurred_at_epoch < :endEpoch
+        GROUP BY g.sub_category_id
+        ORDER BY total_cents DESC
+        """,
+    )
+    fun observeExpenseBySubCategory(
+        startEpoch: Long,
+        endEpoch: Long,
+    ): Flow<List<SubCategoryExpenseRow>>
 }
