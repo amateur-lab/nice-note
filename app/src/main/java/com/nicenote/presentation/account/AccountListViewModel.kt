@@ -2,32 +2,93 @@ package com.nicenote.presentation.account
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nicenote.domain.exception.DuplicateAccountNameException
 import com.nicenote.domain.model.Account
+import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.usecase.AddAccountUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class AccountListUiState(
     val accounts: List<Account> = emptyList(),
     val isLoading: Boolean = true,
+    val isAddDialogVisible: Boolean = false,
+    val isSaving: Boolean = false,
+    val addAccountError: String? = null,
+)
+
+private data class AddAccountDialogState(
+    val isVisible: Boolean = false,
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
 )
 
 @HiltViewModel
 class AccountListViewModel @Inject constructor(
     getAccounts: GetAccountsUseCase,
+    private val addAccountUseCase: AddAccountUseCase,
 ) : ViewModel() {
 
-    val uiState: StateFlow<AccountListUiState> = getAccounts()
-        .map { accounts ->
-            AccountListUiState(accounts = accounts, isLoading = false)
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = AccountListUiState(),
+    private val dialogState = MutableStateFlow(AddAccountDialogState())
+
+    val uiState: StateFlow<AccountListUiState> = combine(
+        getAccounts(),
+        dialogState,
+    ) { accounts, dialog ->
+        AccountListUiState(
+            accounts = accounts,
+            isLoading = false,
+            isAddDialogVisible = dialog.isVisible,
+            isSaving = dialog.isSaving,
+            addAccountError = dialog.errorMessage,
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = AccountListUiState(),
+    )
+
+    fun onAddAccountClick() {
+        dialogState.update { it.copy(isVisible = true, errorMessage = null) }
+    }
+
+    fun onAddAccountDismiss() {
+        if (dialogState.value.isSaving) return
+        dialogState.value = AddAccountDialogState()
+    }
+
+    fun addAccount(name: String, initialBalanceCents: Long, type: AccountType) {
+        if (dialogState.value.isSaving) return
+        viewModelScope.launch {
+            dialogState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                addAccountUseCase(
+                    name = name,
+                    type = type,
+                    initialBalanceCents = initialBalanceCents,
+                )
+                // 保存成功后关闭对话框；列表由 Room Flow 自动刷新
+                dialogState.value = AddAccountDialogState()
+            } catch (e: DuplicateAccountNameException) {
+                dialogState.update {
+                    it.copy(isSaving = false, errorMessage = "账户名称已存在")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dialogState.update {
+                    it.copy(isSaving = false, errorMessage = "保存失败，请重试")
+                }
+            }
+        }
+    }
 }

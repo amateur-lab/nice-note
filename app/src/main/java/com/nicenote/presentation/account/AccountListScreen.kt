@@ -2,14 +2,20 @@ package com.nicenote.presentation.account
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,18 +35,56 @@ fun AccountListRoute(
     viewModel: AccountListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    AccountListScreen(uiState = uiState)
+    AccountListScreen(
+        uiState = uiState,
+        onAddAccountClick = viewModel::onAddAccountClick,
+        onDismissAddDialog = viewModel::onAddAccountDismiss,
+        onConfirmAddAccount = viewModel::addAccount,
+    )
 }
 
 @Composable
 fun AccountListScreen(
     uiState: AccountListUiState,
+    onAddAccountClick: () -> Unit = {},
+    onDismissAddDialog: () -> Unit = {},
+    onConfirmAddAccount: (String, Long, AccountType) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    when {
-        uiState.isLoading -> CenteredHint(text = "加载中…", modifier = modifier)
-        uiState.accounts.isEmpty() -> CenteredHint(text = "暂无账户", modifier = modifier)
-        else -> AccountList(accounts = uiState.accounts, modifier = modifier)
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        floatingActionButton = {
+            FloatingActionButton(onClick = onAddAccountClick) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "新增账户",
+                )
+            }
+        },
+    ) { innerPadding ->
+        when {
+            uiState.isLoading -> CenteredHint(
+                text = "加载中…",
+                modifier = Modifier.padding(innerPadding),
+            )
+            uiState.accounts.isEmpty() -> CenteredHint(
+                text = "暂无账户，点击右下角 + 新增",
+                modifier = Modifier.padding(innerPadding),
+            )
+            else -> AccountList(
+                accounts = uiState.accounts,
+                modifier = Modifier.padding(innerPadding),
+            )
+        }
+    }
+
+    if (uiState.isAddDialogVisible) {
+        AddAccountDialog(
+            errorMessage = uiState.addAccountError,
+            isSaving = uiState.isSaving,
+            onDismiss = onDismissAddDialog,
+            onConfirm = onConfirmAddAccount,
+        )
     }
 }
 
@@ -49,7 +93,11 @@ private fun AccountList(
     accounts: List<Account>,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        // 底部留白，避免最后一行被 FAB 遮挡
+        contentPadding = PaddingValues(bottom = 88.dp),
+    ) {
         items(items = accounts, key = { it.id }) { account ->
             AccountRow(account = account)
             HorizontalDivider()
@@ -96,7 +144,7 @@ private fun CenteredHint(
     }
 }
 
-@Preview(showBackground = true)
+@Preview(showBackground = true, widthDp = 400, heightDp = 720)
 @Composable
 private fun AccountListScreenPreview() {
     NiceNoteTheme {
@@ -117,7 +165,7 @@ private fun AccountListScreenPreview() {
                     Account(
                         id = "2",
                         type = AccountType.CREDIT,
-                        name = "信用卡",
+                        name = "银行信用卡",
                         balanceCents = 500_00L,
                         creditLimitCents = 5_000_00L,
                         billingDay = 5,
@@ -129,5 +177,13 @@ private fun AccountListScreenPreview() {
                 isLoading = false,
             ),
         )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 400, heightDp = 720)
+@Composable
+private fun AccountListScreenEmptyPreview() {
+    NiceNoteTheme {
+        AccountListScreen(uiState = AccountListUiState(isLoading = false))
     }
 }
