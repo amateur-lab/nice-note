@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /**
  * 账户透视统计区的时间筛选选项。
- * 仅作用于收支汇总、支出分类与投资期间买卖；
+ * 仅作用于收支汇总、收入/支出分类与投资期间买卖；
  * 顶部总资产/总负债/应收/应付是当前快照，不随筛选变化。
  */
 enum class DashboardRangeOption {

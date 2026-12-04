@@ -12,10 +12,10 @@ data class SemanticTotalRow(
 )
 
 /**
- * 支出类别查询投影：按 sub_category_id 聚合统计区间内的支出金额。
- * subCategoryId 为 null 表示未设置类型的支出。
+ * 分类查询投影：按 sub_category_id 聚合统计区间内的收入或支出金额。
+ * subCategoryId 为 null 表示未设置分类的记录。
  */
-data class SubCategoryExpenseRow(
+data class SubCategoryTotalRow(
     @ColumnInfo(name = "sub_category_id") val subCategoryId: String?,
     @ColumnInfo(name = "total_cents") val totalCents: Long,
 )

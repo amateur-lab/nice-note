@@ -22,6 +22,7 @@ import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -151,9 +152,10 @@ private fun DashboardContent(
                 onCustomRangeClick = onCustomRangeClick,
             )
         }
-        item(key = "category-expenses") {
-            CategoryExpenseCard(
-                categoryExpenses = uiState.categoryExpenses,
+        item(key = "category-breakdown") {
+            CategoryBreakdownCard(
+                expenseCategories = uiState.expenseCategories,
+                incomeCategories = uiState.incomeCategories,
                 rangeLabel = uiState.rangeOption.label,
             )
         }
@@ -342,7 +344,7 @@ private fun PeriodSummaryCard(
 }
 
 /**
- * 收支卡片右上角的时间筛选入口：仅影响下方收支、支出分类与投资期间买卖。
+ * 收支卡片右上角的时间筛选入口：仅影响下方收支、收入/支出分类与投资期间买卖。
  */
 @Composable
 private fun RangeSelector(
@@ -405,28 +407,54 @@ private fun SummaryMetric(
     }
 }
 
+private enum class CategoryTab(val label: String) {
+    EXPENSE("支出"),
+    INCOME("收入"),
+}
+
+/**
+ * 分类占比卡片：支出/收入 Tab 共用当前统计区间，切换 Tab 不重新查询。
+ * 数据侧由同一 selectedTimeRange 驱动，两个 Tab 始终同步。
+ */
 @Composable
-private fun CategoryExpenseCard(
-    categoryExpenses: List<CategoryExpenseUiState>,
+private fun CategoryBreakdownCard(
+    expenseCategories: List<CategoryShareUiState>,
+    incomeCategories: List<CategoryShareUiState>,
     rangeLabel: String,
 ) {
+    var selectedTab by rememberSaveable { mutableStateOf(CategoryTab.EXPENSE) }
+    val items = when (selectedTab) {
+        CategoryTab.EXPENSE -> expenseCategories
+        CategoryTab.INCOME -> incomeCategories
+    }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
-                text = "${rangeLabel}支出分类",
+                text = "${rangeLabel}分类",
                 style = MaterialTheme.typography.titleMedium,
             )
-            if (categoryExpenses.isEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CategoryTab.entries.forEach { tab ->
+                    FilterChip(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        label = { Text(text = tab.label) },
+                    )
+                }
+            }
+            if (items.isEmpty()) {
                 Text(
-                    text = "${rangeLabel}暂无支出",
+                    text = if (selectedTab == CategoryTab.EXPENSE) "暂无支出" else "暂无收入",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
                 )
             } else {
-                categoryExpenses.forEachIndexed { index, item ->
+                items.forEachIndexed { index, item ->
                     Spacer(modifier = Modifier.height(if (index == 0) 16.dp else 14.dp))
-                    CategoryExpenseRow(item = item)
+                    CategoryShareRow(item = item)
                 }
             }
         }
@@ -434,7 +462,7 @@ private fun CategoryExpenseCard(
 }
 
 @Composable
-private fun CategoryExpenseRow(item: CategoryExpenseUiState) {
+private fun CategoryShareRow(item: CategoryShareUiState) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -719,24 +747,38 @@ private fun DashboardScreenPreview() {
                     expenseCents = 4_250_00L,
                     balanceCents = 25_750_00L,
                 ),
-                categoryExpenses = listOf(
-                    CategoryExpenseUiState(
+                expenseCategories = listOf(
+                    CategoryShareUiState(
                         subCategoryId = "food",
                         label = "饮食",
                         amountCents = 2_500_00L,
                         percent = 59,
                     ),
-                    CategoryExpenseUiState(
+                    CategoryShareUiState(
                         subCategoryId = "transport",
                         label = "交通",
                         amountCents = 1_275_00L,
                         percent = 30,
                     ),
-                    CategoryExpenseUiState(
+                    CategoryShareUiState(
                         subCategoryId = "shopping",
                         label = "购物",
                         amountCents = 475_00L,
                         percent = 11,
+                    ),
+                ),
+                incomeCategories = listOf(
+                    CategoryShareUiState(
+                        subCategoryId = "salary",
+                        label = "工资",
+                        amountCents = 24_000_00L,
+                        percent = 80,
+                    ),
+                    CategoryShareUiState(
+                        subCategoryId = "bonus",
+                        label = "奖金",
+                        amountCents = 6_000_00L,
+                        percent = 20,
                     ),
                 ),
                 investmentSummary = InvestmentSummaryUiState(

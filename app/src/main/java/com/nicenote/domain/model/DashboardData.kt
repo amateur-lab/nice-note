@@ -2,14 +2,15 @@ package com.nicenote.domain.model
 
 /**
  * 账户透视页聚合数据（FR-06）：
- * 账户列表 + 统计区间收支汇总 + 区间支出类别占比 + 投资透视。
+ * 账户列表 + 统计区间收支汇总 + 区间收入/支出分类占比 + 投资透视。
  * 账户余额与债务汇总为当前快照；收支、分类与投资期间买卖由选中时间范围过滤。
  * 所有金额仍以“分”为单位，UI 层负责格式化。
  */
 data class DashboardData(
     val accounts: List<Account>,
     val periodSummary: PeriodSummary,
-    val categoryExpenses: List<CategoryExpense>,
+    val expenseCategories: List<CategoryAmount>,
+    val incomeCategories: List<CategoryAmount>,
     val investmentSummary: InvestmentSummary = InvestmentSummary(),
     val debtSummary: DebtSummary = DebtSummary(),
 )
@@ -36,9 +37,10 @@ data class PeriodSummary(
 }
 
 /**
- * 统计区间支出类别聚合项。subCategoryId 为 null 表示未设置类型的支出。
+ * 统计区间内某个分类的金额聚合，收入/支出分类透视共用。
+ * subCategoryId 为 null 表示未设置分类的记录。
  */
-data class CategoryExpense(
+data class CategoryAmount(
     val subCategoryId: String?,
     val amountCents: Long,
 )
