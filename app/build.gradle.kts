@@ -4,17 +4,19 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // AGP 9 内置 Kotlin 默认 2.2.10，通过 classpath 显式覆盖为 2.2.20
-        // 见 docs/version-matrix.md §3
+        // Windows 端验证的配置：关闭 AGP 9 内置 Kotlin（gradle.properties:
+        // android.builtInKotlin=false），由 KGP 2.2.20 直接编译以兼容 KSP。
+        // 版本链严格按 docs/version-matrix.md 锁定，禁止自行升级。
         classpath(libs.kotlin.gradle.plugin)
     }
 }
 
 plugins {
     alias(libs.plugins.android.application)
+    // Windows 端验证：builtInKotlin=false 时必须应用 Kotlin Android 插件，KSP 才能工作
+    kotlin("android")
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
-    // 不应用 org.jetbrains.kotlin.android：AGP 9 内置 Kotlin 支持
 }
 
 android {
@@ -55,6 +57,8 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.activity.compose)
 
     implementation(libs.compose.ui)
@@ -65,10 +69,13 @@ dependencies {
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    implementation(libs.androidx.hilt.navigation.compose)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+
+    testImplementation(libs.junit)
 }
 
 ksp {

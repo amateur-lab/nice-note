@@ -19,7 +19,13 @@ NiceNote 同时使用 Compose、Room、Hilt 和 KSP 四个注解处理器/编译
 
 **为什么不用 Kotlin 2.3+**：Kotlin 2.3 线中 KSP 版本号规则发生变化（后缀消失，KSP 版本 = Kotlin 版本）。如果团队更愿意跟进 Kotlin 2.3/2.4，需要同步确认 Hilt 的 metadata reader 已适配对应版本；在 v1 阶段，Kotlin 2.2.20 是风险最低的稳定选择。
 
-**AGP 9 的关键变化**：AGP 9 引入内置 Kotlin 支持，默认启用。因此不能再应用 `org.jetbrains.kotlin.android` 插件，否则与新 DSL 不兼容。如果希望显式锁定 Kotlin 版本，需要在 `buildscript` 中通过 `classpath` 引入 `kotlin-gradle-plugin`，而不是使用 `plugins { alias(libs.plugins.kotlin.android) }`。
+**AGP 9 的关键变化（Windows 端实测结论）**：AGP 9 引入内置 Kotlin 支持并默认启用，但内置 Kotlin 与锁定的 KSP 2.2.20-2.0.4 不兼容（KSP 无法正确识别 Kotlin 版本，导致构建失败）。因此本项目采用以下已验证的强制配置：
+
+- `gradle.properties` 设置 `android.builtInKotlin=false`，关闭 AGP 内置 Kotlin；
+- `app/build.gradle.kts` 的 `plugins {}` 中应用 `kotlin("android")` 插件，版本由 `buildscript` classpath 上的 `kotlin-gradle-plugin` 2.2.20 提供，不使用 `plugins { alias(libs.plugins.kotlin.android) }` 声明；
+- 构建强制使用 JDK 17。
+
+以上配置已在 Windows 端完整编译验证（包含 Hilt、Room 的 KSP 代码生成），属于硬约束，后续切片不得移除或绕过。若将来升级 KSP/Kotlin，必须先在 Windows 端验证，再由用户决定是否调整。
 
 ## 2. `libs.versions.toml` 建议
 
@@ -46,26 +52,34 @@ hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.r
 android-application = { id = "com.android.application", version.ref = "agp" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
-# 注意：不声明 kotlin-android 插件，AGP 9 内置 Kotlin 支持
+# 注意：kotlin("android") 由 buildscript classpath 上的 KGP 2.2.20 提供，不在此声明别名
 ```
 
 ## 3. 构建配置要点
 
 ```kotlin
+// gradle.properties
+android.builtInKotlin=false
+
 // build.gradle.kts (app)
 buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
     dependencies {
-        // 显式锁定 Kotlin 版本；AGP 9 内置 Kotlin 默认 2.2.10，
-        // 通过 classpath 覆盖到 2.2.20
+        // 显式锁定 Kotlin 版本；AGP 9 内置 Kotlin 默认 2.2.10 且与 KSP 不兼容，
+        // 必须关闭内置 Kotlin 并应用下方 kotlin("android") 插件
         classpath(libs.kotlin.gradle.plugin)
     }
 }
 
 plugins {
     alias(libs.plugins.android.application)
+    // Windows 端验证：builtInKotlin=false 时必须应用 Kotlin Android 插件，KSP 才能工作
+    kotlin("android")
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
-    // 不应用 org.jetbrains.kotlin.android
 }
 
 android {
@@ -85,6 +99,7 @@ ksp {
 
 1. 先用上述版本链跑通一个空的 Compose + Room + Hilt 工程 `assembleDebug`，确认编译通过、KSP 生成代码、Hilt 聚合无报错，再开始写业务代码。
 2. 首次构建失败时，优先排查：
+    - `android.builtInKotlin=false` 是否设置、`kotlin("android")` 插件是否应用（否则 KSP 会失败）；
     - KSP 与 Kotlin 是否锁步（前两段一致）；
     - AGP 与 Compose BOM 是否满足最低版本；
     - Hilt 是否 ≥ 2.59（AGP 9 的最低要求）；
