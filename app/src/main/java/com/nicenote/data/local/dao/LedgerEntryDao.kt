@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import com.nicenote.data.local.entity.LedgerEntryEntity
+import com.nicenote.data.local.model.ExportRow
 
 @Dao
 interface LedgerEntryDao {
@@ -13,6 +14,39 @@ interface LedgerEntryDao {
 
     @Query("SELECT * FROM ledger_entries WHERE group_id = :groupId ORDER BY id ASC")
     suspend fun getByGroupId(groupId: String): List<LedgerEntryEntity>
+
+    /**
+     * CSV 导出：查询时间范围内（按交易组时间过滤）的全部分录，联表带出账户与交易组信息。
+     * startEpochMillis / endEpochMillis 为 null 表示该端不设限；排序遵循 technical-design.md §7：
+     * occurred_at_epoch ASC, group_id, entry_id。
+     */
+    @Query(
+        """
+        SELECT e.group_id AS group_id,
+               g.timestamp_text AS timestamp_text,
+               g.semantic_type AS semantic_type,
+               a.name AS account_name,
+               a.type AS account_type,
+               e.direction AS direction,
+               e.amount_cents AS amount_cents,
+               g.category AS category,
+               g.sub_category_id AS sub_category_id,
+               g.project_id AS project_id,
+               g.note AS note,
+               g.linked_group_id AS linked_group_id,
+               e.balance_after_cents AS balance_after_cents
+        FROM ledger_entries e
+        INNER JOIN transfer_groups g ON g.id = e.group_id
+        INNER JOIN accounts a ON a.id = e.account_id
+        WHERE (:startEpochMillis IS NULL OR g.occurred_at_epoch >= :startEpochMillis)
+          AND (:endEpochMillis IS NULL OR g.occurred_at_epoch < :endEpochMillis)
+        ORDER BY g.occurred_at_epoch ASC, g.id ASC, e.id ASC
+        """,
+    )
+    suspend fun getExportRows(
+        startEpochMillis: Long?,
+        endEpochMillis: Long?,
+    ): List<ExportRow>
 
     @Query("SELECT COUNT(*) FROM ledger_entries")
     suspend fun count(): Int

@@ -1,8 +1,11 @@
-package com.nicenote.presentation.record
+package com.nicenote.domain.model
 
+/**
+ * 分类管理切片接入 sub_categories 表前的临时目录；id 保持稳定，便于后续迁移。
+ * CSV 导出按“原始 id(显示名)”输出，显示名映射缺失时仅输出原始 id。
+ */
 data class SubCategoryOption(val id: String, val label: String)
 
-// 分类管理切片接入 sub_categories 表前的临时选项；id 保持稳定，便于后续迁移
 val expenseSubCategories = listOf(
     SubCategoryOption(id = "food", label = "饮食"),
     SubCategoryOption(id = "transport", label = "交通"),

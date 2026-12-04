@@ -38,8 +38,8 @@ import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.model.subCategoryLabel
 import com.nicenote.presentation.record.RecordEditDialog
-import com.nicenote.presentation.record.subCategoryLabel
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.displayName
 import com.nicenote.presentation.util.formatCents

@@ -41,6 +41,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.model.SubCategoryOption
+import com.nicenote.domain.model.expenseSubCategories
+import com.nicenote.domain.model.incomeSubCategories
 import com.nicenote.presentation.components.DropdownField
 import com.nicenote.presentation.util.formatCents
 import com.nicenote.presentation.util.parseYuanToCents

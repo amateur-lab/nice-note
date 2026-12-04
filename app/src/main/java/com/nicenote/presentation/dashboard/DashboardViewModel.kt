@@ -5,8 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DashboardData
+import com.nicenote.domain.model.subCategoryLabel
 import com.nicenote.domain.usecase.GetDashboardUseCase
-import com.nicenote.presentation.record.subCategoryLabel
 import com.nicenote.presentation.util.displayName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
