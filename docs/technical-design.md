@@ -17,17 +17,17 @@ app
 
 | 项 | 选型 |
 |---|---|
-| 语言 | Kotlin 2.2.20（K2 编译器） |
-| UI | Jetpack Compose + Material 3 |
+| 语言 | Kotlin 2.2.20（K2 编译器；AGP 9 内置 Kotlin，KGP 版本由 buildscript classpath 锁定） |
+| UI | Jetpack Compose + Material 3（Compose 编译器插件 2.2.20） |
 | 导航 | Navigation Compose |
-| 数据库 | Room 2.7+，KSP |
-| DI | Hilt 2.59 |
+| 数据库 | Room 2.7.1，KSP 2.3.6 |
+| DI | Hilt 2.59.2 |
 | 异步 | Coroutines + Flow |
 | 设置 | DataStore Preferences |
 | 文件导出 | SAF `ACTION_CREATE_DOCUMENT` |
-| 构建 | targetSdk 37，compileSdk 37，minSdk 34 |
+| 构建 | AGP 9.5.1 + Gradle 9.6.0 + JDK 17；targetSdk 37，compileSdk 37，minSdk 34 |
 
-版本链详见 `version-matrix.md`，构建时严格按该文件锁定，不自行升级。
+版本链详见 `version-matrix.md`，构建时严格按该文件锁定，不自行升级。当前使用 AGP 9 内置 Kotlin（默认启用），不应用 `org.jetbrains.kotlin.android` 插件；Compose 通过 `org.jetbrains.kotlin.plugin.compose` 2.2.20 编译。
 
 ## 2. 领域模型
 

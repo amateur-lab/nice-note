@@ -4,8 +4,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // Windows 端验证的配置：关闭 AGP 9 内置 Kotlin（gradle.properties:
-        // android.builtInKotlin=false），由 KGP 2.2.20 直接编译以兼容 KSP。
+        // 使用 AGP 9 内置 Kotlin（默认启用），通过 classpath 将 KGP 锁定为 2.2.20。
         // 版本链严格按 docs/version-matrix.md 锁定，禁止自行升级。
         classpath(libs.kotlin.gradle.plugin)
     }
@@ -13,8 +12,7 @@ buildscript {
 
 plugins {
     alias(libs.plugins.android.application)
-    // Windows 端验证：builtInKotlin=false 时必须应用 Kotlin Android 插件，KSP 才能工作
-    // kotlin("android")
+    // 不应用 org.jetbrains.kotlin.android：使用 AGP 9 内置 Kotlin
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.compose.compiler)
@@ -30,6 +28,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -78,6 +77,10 @@ dependencies {
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
+
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
 }
 
 ksp {

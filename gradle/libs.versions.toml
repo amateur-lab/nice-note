@@ -6,7 +6,7 @@ agp = "9.5.1"
 composeBom = "2026.05.01"
 room = "2.7.1"
 hilt = "2.59.2"
-gradle = "9.4.1"
+gradle = "9.6.0"
 jdk = "17"
 
 # ===== 以下版本不在锁定表内：取保守稳定基线，待 Windows 端验证 =====
@@ -14,6 +14,9 @@ androidxCore = "1.16.0"
 androidxLifecycle = "2.9.1"
 androidxActivityCompose = "1.10.1"
 androidxHiltNavigationCompose = "1.2.0"
+androidxTestJunit = "1.2.1"
+androidxTestRunner = "1.6.2"
+androidxTestCore = "1.6.1"
 junit = "4.13.2"
 
 [libraries]
@@ -31,6 +34,10 @@ androidx-lifecycle-viewmodel-ktx = { group = "androidx.lifecycle", name = "lifec
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "androidxActivityCompose" }
 androidx-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "androidxHiltNavigationCompose" }
 
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestJunit" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
+androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
+
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
 compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
@@ -47,4 +54,4 @@ ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 
-# 注意：kotlin("android") 由 buildscript classpath 上的 KGP 2.2.20 提供，不在此声明别名
+# 注意：不应用 kotlin-android 插件；使用 AGP 9 内置 Kotlin，版本由 buildscript classpath 锁定
