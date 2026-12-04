@@ -50,7 +50,7 @@ class TransactionRepositoryImpl @Inject constructor(
         if (entries.isEmpty()) return null
         val trade = investmentTradeDao.getByGroupId(groupId)
 
-        val (accountId, targetAccountId): Pair<String, String?> = when (group.semanticType) {
+        val (accountId, targetAccountId) = when (group.semanticType) {
             SemanticType.CREDIT_CARD_REPAY,
             SemanticType.TRANSFER,
             SemanticType.INVEST_TRANSFER -> {
