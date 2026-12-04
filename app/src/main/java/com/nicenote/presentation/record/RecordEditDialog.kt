@@ -35,6 +35,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.presentation.components.DropdownField
 import com.nicenote.presentation.util.parseYuanToCents
@@ -42,32 +43,18 @@ import com.nicenote.presentation.util.parseYuanToCents
 private enum class RecordType(val semanticType: SemanticType, val label: String) {
     EXPENSE(SemanticType.EXPENSE, "支出"),
     INCOME(SemanticType.INCOME, "收入"),
+    CREDIT_CARD_REPAY(SemanticType.CREDIT_CARD_REPAY, "信用卡还款"),
 }
-
-private data class SubCategoryOption(val id: String, val label: String)
-
-// 切片 4 临时写死的类型选项；分类管理切片接入 sub_categories 表后替换
-private val expenseSubCategories = listOf(
-    SubCategoryOption(id = "food", label = "饮食"),
-    SubCategoryOption(id = "transport", label = "交通"),
-    SubCategoryOption(id = "shopping", label = "购物"),
-    SubCategoryOption(id = "other_expense", label = "其他"),
-)
-
-private val incomeSubCategories = listOf(
-    SubCategoryOption(id = "salary", label = "工资"),
-    SubCategoryOption(id = "bonus", label = "奖金"),
-    SubCategoryOption(id = "other_income", label = "其他"),
-)
 
 private fun subCategoriesFor(type: RecordType): List<SubCategoryOption> = when (type) {
     RecordType.EXPENSE -> expenseSubCategories
     RecordType.INCOME -> incomeSubCategories
+    RecordType.CREDIT_CARD_REPAY -> emptyList()
 }
 
 /**
- * 收入/支出记账全屏 Dialog。
- * 保存经 RecordEditViewModel -> RecordTransactionUseCase -> TransactionRepository -> TransactionManager。
+ * 收入/支出/信用卡还款记账全屏 Dialog。
+ * 写操作经 ViewModel -> UseCase -> TransactionRepository -> TransactionManager（事务 + 原子校验）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +67,7 @@ fun RecordEditDialog(
     var recordType by rememberSaveable { mutableStateOf(RecordType.EXPENSE) }
     var amountText by rememberSaveable { mutableStateOf("") }
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCreditCardId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSubCategoryId by rememberSaveable {
         mutableStateOf(expenseSubCategories.first().id)
     }
@@ -92,9 +80,24 @@ fun RecordEditDialog(
         }
     }
 
-    LaunchedEffect(uiState.accounts) {
-        if (selectedAccountId == null || uiState.accounts.none { it.id == selectedAccountId }) {
-            selectedAccountId = uiState.accounts.firstOrNull()?.id
+    LaunchedEffect(uiState.accounts, recordType) {
+        if (recordType == RecordType.CREDIT_CARD_REPAY) {
+            val payers = uiState.accounts.filter {
+                it.type == AccountType.BANK_DEBIT || it.type == AccountType.CASH
+            }
+            if (selectedAccountId == null || payers.none { it.id == selectedAccountId }) {
+                selectedAccountId = payers.firstOrNull()?.id
+            }
+            val cards = uiState.accounts.filter { it.type == AccountType.CREDIT }
+            if (selectedCreditCardId == null || cards.none { it.id == selectedCreditCardId }) {
+                selectedCreditCardId = cards.firstOrNull()?.id
+            }
+        } else {
+            if (selectedAccountId == null ||
+                uiState.accounts.none { it.id == selectedAccountId }
+            ) {
+                selectedAccountId = uiState.accounts.firstOrNull()?.id
+            }
         }
     }
 
@@ -105,13 +108,44 @@ fun RecordEditDialog(
         }
     }
 
+    val isRepay = recordType == RecordType.CREDIT_CARD_REPAY
+    val payerAccounts = uiState.accounts.filter {
+        it.type == AccountType.BANK_DEBIT || it.type == AccountType.CASH
+    }
+    val creditCards = uiState.accounts.filter { it.type == AccountType.CREDIT }
     val subCategories = subCategoriesFor(recordType)
     val selectedSubCategory = subCategories.firstOrNull { it.id == selectedSubCategoryId }
+    val selectedAccount = uiState.accounts.firstOrNull { it.id == selectedAccountId }
+    val selectedCreditCard = uiState.accounts.firstOrNull { it.id == selectedCreditCardId }
+
     val amountCents = parseYuanToCents(amountText)
     val amountInvalid = amountText.isNotBlank() && amountCents == null
+    val payerBalanceInsufficient = isRepay && amountCents != null &&
+        selectedAccount != null && amountCents > selectedAccount.balanceCents
+    val debtInsufficient = isRepay && amountCents != null &&
+        selectedCreditCard != null && amountCents > selectedCreditCard.balanceCents
+    val amountSupportText = when {
+        amountInvalid -> "请输入大于 0 且最多两位小数的金额"
+        payerBalanceInsufficient -> "金额不能超过付款账户余额"
+        debtInsufficient -> "金额不能超过信用卡当前欠款"
+        else -> null
+    }
+    val amountHasError = amountSupportText != null
+
+    val canSave = if (isRepay) {
+        amountCents != null && amountCents > 0 &&
+            selectedAccount != null &&
+            (selectedAccount.type == AccountType.BANK_DEBIT ||
+                selectedAccount.type == AccountType.CASH) &&
+            selectedCreditCard != null &&
+            selectedCreditCard.type == AccountType.CREDIT &&
+            !amountHasError && !uiState.isSaving
+    } else {
+        amountCents != null && amountCents > 0 &&
+            selectedAccount != null && selectedSubCategory != null &&
+            !uiState.isSaving
+    }
     val errorMessage = uiState.errorMessage
-    val canSave = amountCents != null && amountCents > 0 &&
-        selectedAccountId != null && selectedSubCategory != null && !uiState.isSaving
 
     Dialog(
         onDismissRequest = dismissIfIdle,
@@ -138,17 +172,32 @@ fun RecordEditDialog(
                                 onClick = {
                                     val cents = amountCents
                                     val accountId = selectedAccountId
-                                    val subCategory = selectedSubCategory
-                                    if (cents != null && accountId != null && subCategory != null) {
-                                        viewModel.save(
-                                            RecordInput(
-                                                semanticType = recordType.semanticType,
-                                                accountId = accountId,
-                                                amountCents = cents,
-                                                subCategoryId = subCategory.id,
-                                                note = note,
-                                            ),
-                                        )
+                                    if (cents != null && accountId != null) {
+                                        if (isRepay) {
+                                            val creditCardId = selectedCreditCard?.id
+                                            if (creditCardId != null) {
+                                                viewModel.save(
+                                                    RecordInput(
+                                                        semanticType = SemanticType.CREDIT_CARD_REPAY,
+                                                        accountId = accountId,
+                                                        amountCents = cents,
+                                                        subCategoryId = null,
+                                                        note = note,
+                                                        targetAccountId = creditCardId,
+                                                    ),
+                                                )
+                                            }
+                                        } else if (selectedSubCategory != null) {
+                                            viewModel.save(
+                                                RecordInput(
+                                                    semanticType = recordType.semanticType,
+                                                    accountId = accountId,
+                                                    amountCents = cents,
+                                                    subCategoryId = selectedSubCategory.id,
+                                                    note = note,
+                                                ),
+                                            )
+                                        }
                                     }
                                 },
                                 enabled = canSave,
@@ -173,7 +222,10 @@ fun RecordEditDialog(
                                 selected = recordType == type,
                                 onClick = {
                                     recordType = type
-                                    selectedSubCategoryId = subCategoriesFor(type).first().id
+                                    val options = subCategoriesFor(type)
+                                    if (options.isNotEmpty()) {
+                                        selectedSubCategoryId = options.first().id
+                                    }
                                 },
                                 label = { Text(text = type.label) },
                                 enabled = !uiState.isSaving,
@@ -187,40 +239,75 @@ fun RecordEditDialog(
                         label = { Text(text = "金额（元）") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = amountInvalid,
-                        supportingText = if (amountInvalid) {
-                            { Text(text = "请输入大于 0 且最多两位小数的金额") }
-                        } else {
-                            null
+                        isError = amountHasError,
+                        supportingText = {
+                            Text(
+                                text = amountSupportText ?: "最多两位小数",
+                                color = if (amountHasError) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    DropdownField(
-                        label = "账户",
-                        selected = uiState.accounts.firstOrNull { it.id == selectedAccountId },
-                        options = uiState.accounts,
-                        optionLabel = { it.name },
-                        onSelected = { selectedAccountId = it.id },
-                        enabled = uiState.accounts.isNotEmpty() && !uiState.isSaving,
-                    )
-
-                    if (!uiState.isLoading && uiState.accounts.isEmpty()) {
-                        Text(
-                            text = "暂无可选账户，请先添加账户",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
+                    if (isRepay) {
+                        DropdownField(
+                            label = "付款账户",
+                            selected = payerAccounts.firstOrNull { it.id == selectedAccountId },
+                            options = payerAccounts,
+                            optionLabel = { it.name },
+                            onSelected = { selectedAccountId = it.id },
+                            enabled = payerAccounts.isNotEmpty() && !uiState.isSaving,
                         )
-                    }
 
-                    DropdownField(
-                        label = "类别",
-                        selected = selectedSubCategory,
-                        options = subCategories,
-                        optionLabel = { it.label },
-                        onSelected = { selectedSubCategoryId = it.id },
-                        enabled = !uiState.isSaving,
-                    )
+                        DropdownField(
+                            label = "信用卡",
+                            selected = creditCards.firstOrNull { it.id == selectedCreditCardId },
+                            options = creditCards,
+                            optionLabel = { it.name },
+                            onSelected = { selectedCreditCardId = it.id },
+                            enabled = creditCards.isNotEmpty() && !uiState.isSaving,
+                        )
+
+                        if (!uiState.isLoading &&
+                            (payerAccounts.isEmpty() || creditCards.isEmpty())
+                        ) {
+                            Text(
+                                text = "需要至少一个借记卡/现金账户和一张信用卡",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else {
+                        DropdownField(
+                            label = "账户",
+                            selected = selectedAccount,
+                            options = uiState.accounts,
+                            optionLabel = { it.name },
+                            onSelected = { selectedAccountId = it.id },
+                            enabled = uiState.accounts.isNotEmpty() && !uiState.isSaving,
+                        )
+
+                        DropdownField(
+                            label = "类别",
+                            selected = selectedSubCategory,
+                            options = subCategories,
+                            optionLabel = { it.label },
+                            onSelected = { selectedSubCategoryId = it.id },
+                            enabled = !uiState.isSaving,
+                        )
+
+                        if (!uiState.isLoading && uiState.accounts.isEmpty()) {
+                            Text(
+                                text = "暂无可选账户，请先添加账户",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
 
                     OutlinedTextField(
                         value = note,

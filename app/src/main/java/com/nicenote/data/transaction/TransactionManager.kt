@@ -86,10 +86,16 @@ class TransactionManager @Inject constructor(
         }
 
         if (updatedRows == 0) {
-            if (account.type == AccountType.CREDIT && draft.direction == EntryDirection.CREDIT) {
-                throw CreditLimitExceededException()
+            when {
+                account.type == AccountType.CREDIT && draft.direction == EntryDirection.CREDIT ->
+                    throw CreditLimitExceededException()
+
+                account.type == AccountType.CREDIT && draft.direction == EntryDirection.DEBIT ->
+                    throw InsufficientBalanceException("还款金额超过信用卡当前欠款")
+
+                else ->
+                    throw InsufficientBalanceException()
             }
-            throw InsufficientBalanceException()
         }
 
         val balanceAfterCents = accountDao.getBalanceCents(account.id)

@@ -2,6 +2,7 @@ package com.nicenote.presentation.account
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,8 +34,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.Category
+import com.nicenote.domain.model.RecentRecord
+import com.nicenote.domain.model.SemanticType
 import com.nicenote.presentation.record.RecordEditDialog
+import com.nicenote.presentation.record.subCategoryLabel
 import com.nicenote.presentation.theme.NiceNoteTheme
+import com.nicenote.presentation.util.displayName
 import com.nicenote.presentation.util.formatCents
 
 @Composable
@@ -63,7 +69,8 @@ fun AccountListScreen(
     uiState: AccountListUiState,
     onAddAccountClick: () -> Unit = {},
     onDismissAddDialog: () -> Unit = {},
-    onConfirmAddAccount: (String, Long, AccountType) -> Unit = { _, _, _ -> },
+    onConfirmAddAccount: (String, Long, AccountType, Long?, Int?, Int?) -> Unit =
+        { _, _, _, _, _, _ -> },
     onRecordClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -93,12 +100,13 @@ fun AccountListScreen(
                 text = "加载中…",
                 modifier = Modifier.padding(innerPadding),
             )
-            uiState.accounts.isEmpty() -> CenteredHint(
+            uiState.accounts.isEmpty() && uiState.recentRecords.isEmpty() -> CenteredHint(
                 text = "暂无账户，点击右下角 + 新增",
                 modifier = Modifier.padding(innerPadding),
             )
             else -> AccountList(
                 accounts = uiState.accounts,
+                recentRecords = uiState.recentRecords,
                 modifier = Modifier.padding(innerPadding),
             )
         }
@@ -117,6 +125,7 @@ fun AccountListScreen(
 @Composable
 private fun AccountList(
     accounts: List<Account>,
+    recentRecords: List<RecentRecord>,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -124,9 +133,18 @@ private fun AccountList(
         // 底部留白，避免最后一行被 FAB 遮挡
         contentPadding = PaddingValues(bottom = 88.dp),
     ) {
-        items(items = accounts, key = { it.id }) { account ->
+        items(items = accounts, key = { "account-${it.id}" }) { account ->
             AccountRow(account = account)
             HorizontalDivider()
+        }
+        if (recentRecords.isNotEmpty()) {
+            item(key = "recent-records-header") {
+                SectionHeader(text = "最近记录")
+            }
+            items(items = recentRecords, key = { "record-${it.id}" }) { record ->
+                RecentRecordRow(record = record)
+                HorizontalDivider()
+            }
         }
     }
 }
@@ -149,6 +167,58 @@ private fun AccountRow(account: Account) {
             style = MaterialTheme.typography.titleMedium,
         )
     }
+}
+
+@Composable
+private fun RecentRecordRow(record: RecentRecord) {
+    val subtitle = buildList {
+        addAll(record.accountNames)
+        subCategoryLabel(record.subCategoryId)?.let { add(it) }
+    }.joinToString(" · ")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = record.semanticType.displayName(),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (record.note.isNotBlank()) {
+                Text(
+                    text = record.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = formatCents(record.amountCents),
+            style = MaterialTheme.typography.titleSmall,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+    )
 }
 
 @Composable
@@ -198,6 +268,28 @@ private fun AccountListScreenPreview() {
                         dueDay = 20,
                         enabled = true,
                         createdAt = 1L,
+                    ),
+                ),
+                recentRecords = listOf(
+                    RecentRecord(
+                        id = "tg-1",
+                        semanticType = SemanticType.EXPENSE,
+                        category = Category.EXPENSE,
+                        subCategoryId = "food",
+                        note = "午饭",
+                        occurredAtEpoch = 2L,
+                        amountCents = 3_500L,
+                        accountNames = listOf("银行信用卡"),
+                    ),
+                    RecentRecord(
+                        id = "tg-2",
+                        semanticType = SemanticType.CREDIT_CARD_REPAY,
+                        category = Category.CREDIT_CARD_REPAY,
+                        subCategoryId = null,
+                        note = "",
+                        occurredAtEpoch = 1L,
+                        amountCents = 50_000L,
+                        accountNames = listOf("招商银行借记卡", "银行信用卡"),
                     ),
                 ),
                 isLoading = false,

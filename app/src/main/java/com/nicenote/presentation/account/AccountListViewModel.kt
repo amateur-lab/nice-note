@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.exception.DuplicateAccountNameException
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.usecase.AddAccountUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
+import com.nicenote.domain.usecase.GetRecentRecordsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,7 @@ import javax.inject.Inject
 
 data class AccountListUiState(
     val accounts: List<Account> = emptyList(),
+    val recentRecords: List<RecentRecord> = emptyList(),
     val isLoading: Boolean = true,
     val isAddDialogVisible: Boolean = false,
     val isSaving: Boolean = false,
@@ -35,6 +38,7 @@ private data class AddAccountDialogState(
 @HiltViewModel
 class AccountListViewModel @Inject constructor(
     getAccounts: GetAccountsUseCase,
+    getRecentRecords: GetRecentRecordsUseCase,
     private val addAccountUseCase: AddAccountUseCase,
 ) : ViewModel() {
 
@@ -42,10 +46,12 @@ class AccountListViewModel @Inject constructor(
 
     val uiState: StateFlow<AccountListUiState> = combine(
         getAccounts(),
+        getRecentRecords(),
         dialogState,
-    ) { accounts, dialog ->
+    ) { accounts, recentRecords, dialog ->
         AccountListUiState(
             accounts = accounts,
+            recentRecords = recentRecords,
             isLoading = false,
             isAddDialogVisible = dialog.isVisible,
             isSaving = dialog.isSaving,
@@ -66,8 +72,31 @@ class AccountListViewModel @Inject constructor(
         dialogState.value = AddAccountDialogState()
     }
 
-    fun addAccount(name: String, initialBalanceCents: Long, type: AccountType) {
+    fun addAccount(
+        name: String,
+        initialBalanceCents: Long,
+        type: AccountType,
+        creditLimitCents: Long?,
+        billingDay: Int?,
+        dueDay: Int?,
+    ) {
         if (dialogState.value.isSaving) return
+
+        if (type == AccountType.CREDIT) {
+            if (creditLimitCents == null || billingDay == null || dueDay == null) {
+                dialogState.update {
+                    it.copy(errorMessage = "请填写信用卡额度、账单日和还款日")
+                }
+                return
+            }
+            if (billingDay !in 1..28 || dueDay !in 1..28) {
+                dialogState.update {
+                    it.copy(errorMessage = "账单日和还款日必须在 1-28 之间")
+                }
+                return
+            }
+        }
+
         viewModelScope.launch {
             dialogState.update { it.copy(isSaving = true, errorMessage = null) }
             try {
@@ -75,6 +104,9 @@ class AccountListViewModel @Inject constructor(
                     name = name,
                     type = type,
                     initialBalanceCents = initialBalanceCents,
+                    creditLimitCents = if (type == AccountType.CREDIT) creditLimitCents else null,
+                    billingDay = if (type == AccountType.CREDIT) billingDay else null,
+                    dueDay = if (type == AccountType.CREDIT) dueDay else null,
                 )
                 // 保存成功后关闭对话框；列表由 Room Flow 自动刷新
                 dialogState.value = AddAccountDialogState()

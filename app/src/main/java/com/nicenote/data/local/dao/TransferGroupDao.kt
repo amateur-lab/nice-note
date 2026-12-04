@@ -5,6 +5,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.nicenote.data.local.entity.TransferGroupEntity
+import com.nicenote.data.local.model.RecentRecordRow
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TransferGroupDao {
@@ -17,4 +19,27 @@ interface TransferGroupDao {
 
     @Query("SELECT COUNT(*) FROM transfer_groups")
     suspend fun count(): Int
+
+    /**
+     * 最近记录：按交易组聚合，金额取组内分录金额，账户名称去重拼接。
+     */
+    @Query(
+        """
+        SELECT g.id AS id,
+               g.semantic_type AS semantic_type,
+               g.category AS category,
+               g.sub_category_id AS sub_category_id,
+               g.note AS note,
+               g.occurred_at_epoch AS occurred_at_epoch,
+               MAX(e.amount_cents) AS amount_cents,
+               GROUP_CONCAT(DISTINCT a.name) AS account_names
+        FROM transfer_groups g
+        INNER JOIN ledger_entries e ON e.group_id = g.id
+        INNER JOIN accounts a ON a.id = e.account_id
+        GROUP BY g.id
+        ORDER BY g.occurred_at_epoch DESC, g.id DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeRecent(limit: Int): Flow<List<RecentRecordRow>>
 }

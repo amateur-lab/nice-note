@@ -7,6 +7,7 @@ import com.nicenote.domain.exception.InsufficientBalanceException
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.usecase.GetAccountsUseCase
+import com.nicenote.domain.usecase.RecordCreditCardRepayUseCase
 import com.nicenote.domain.usecase.RecordTransactionUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,7 @@ data class RecordInput(
     val amountCents: Long,
     val subCategoryId: String?,
     val note: String,
+    val targetAccountId: String? = null,
 )
 
 data class RecordEditUiState(
@@ -45,6 +47,7 @@ private data class RecordActionState(
 class RecordEditViewModel @Inject constructor(
     getAccounts: GetAccountsUseCase,
     private val recordTransaction: RecordTransactionUseCase,
+    private val recordCreditCardRepay: RecordCreditCardRepayUseCase,
 ) : ViewModel() {
 
     private val actionState = MutableStateFlow(RecordActionState())
@@ -73,13 +76,24 @@ class RecordEditViewModel @Inject constructor(
                 it.copy(isSaving = true, errorMessage = null, saveCompleted = false)
             }
             try {
-                recordTransaction(
-                    semanticType = input.semanticType,
-                    accountId = input.accountId,
-                    amountCents = input.amountCents,
-                    subCategoryId = input.subCategoryId,
-                    note = input.note,
-                )
+                if (input.semanticType == SemanticType.CREDIT_CARD_REPAY) {
+                    recordCreditCardRepay(
+                        payerAccountId = input.accountId,
+                        creditCardAccountId = requireNotNull(input.targetAccountId) {
+                            "请选择要还款的信用卡"
+                        },
+                        amountCents = input.amountCents,
+                        note = input.note,
+                    )
+                } else {
+                    recordTransaction(
+                        semanticType = input.semanticType,
+                        accountId = input.accountId,
+                        amountCents = input.amountCents,
+                        subCategoryId = input.subCategoryId,
+                        note = input.note,
+                    )
+                }
                 actionState.update { it.copy(isSaving = false, saveCompleted = true) }
             } catch (e: InsufficientBalanceException) {
                 actionState.update {

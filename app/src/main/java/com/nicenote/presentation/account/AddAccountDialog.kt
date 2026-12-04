@@ -3,8 +3,9 @@ package com.nicenote.presentation.account
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -13,7 +14,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,44 +27,168 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.nicenote.domain.model.AccountType
+import com.nicenote.presentation.components.DropdownField
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.parseYuanToCents
 
+private val dayOptions = (1..28).toList()
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddAccountDialog(
     errorMessage: String?,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, initialBalanceCents: Long, type: AccountType) -> Unit,
+    onConfirm: (
+        name: String,
+        initialBalanceCents: Long,
+        type: AccountType,
+        creditLimitCents: Long?,
+        billingDay: Int?,
+        dueDay: Int?,
+    ) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var balanceText by rememberSaveable { mutableStateOf("0.00") }
     var selectedType by rememberSaveable { mutableStateOf(AccountType.BANK_DEBIT) }
+    var creditLimitText by rememberSaveable { mutableStateOf("") }
+    var billingDay by rememberSaveable { mutableStateOf<Int?>(null) }
+    var dueDay by rememberSaveable { mutableStateOf<Int?>(null) }
+    var typeMenuExpanded by remember { mutableStateOf(false) }
 
+    val isCreditCard = selectedType == AccountType.CREDIT
     val initialBalanceCents = parseYuanToCents(balanceText)
     val balanceInvalid = balanceText.isNotBlank() && initialBalanceCents == null
-    val canSave = name.isNotBlank() && initialBalanceCents != null && !isSaving
+    val creditLimitCents = parseYuanToCents(creditLimitText)
+    val creditLimitInvalid =
+        isCreditCard && creditLimitText.isNotBlank() && creditLimitCents == null
+    val creditInfoComplete = !isCreditCard ||
+        (creditLimitCents != null && billingDay != null && dueDay != null)
+    val canSave = name.isNotBlank() && initialBalanceCents != null &&
+        creditInfoComplete && !isSaving
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(text = "新增账户") },
         text = {
-            AddAccountForm(
-                name = name,
-                onNameChange = { name = it },
-                balanceText = balanceText,
-                onBalanceChange = { balanceText = it },
-                balanceInvalid = balanceInvalid,
-                selectedType = selectedType,
-                onTypeSelected = { selectedType = it },
-                errorMessage = errorMessage,
-            )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(text = "账户名称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = balanceText,
+                    onValueChange = { balanceText = it },
+                    label = {
+                        Text(text = if (isCreditCard) "初始欠款（元）" else "初始余额（元）")
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = balanceInvalid,
+                    supportingText = if (balanceInvalid) {
+                        { Text(text = "请输入不小于 0 且最多两位小数的金额") }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                ExposedDropdownMenuBox(
+                    expanded = typeMenuExpanded,
+                    onExpandedChange = { typeMenuExpanded = it },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedTextField(
+                        value = selectedType.displayName(),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(text = "账户类型") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeMenuExpanded)
+                        },
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = typeMenuExpanded,
+                        onDismissRequest = { typeMenuExpanded = false },
+                    ) {
+                        AccountType.entries.forEach { type ->
+                            DropdownMenuItem(
+                                text = { Text(text = type.displayName()) },
+                                onClick = {
+                                    selectedType = type
+                                    typeMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (isCreditCard) {
+                    OutlinedTextField(
+                        value = creditLimitText,
+                        onValueChange = { creditLimitText = it },
+                        label = { Text(text = "额度（元，必填）") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = creditLimitInvalid,
+                        supportingText = if (creditLimitInvalid) {
+                            { Text(text = "请输入不小于 0 且最多两位小数的额度") }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    DropdownField(
+                        label = "账单日（1-28，必填）",
+                        selected = billingDay,
+                        options = dayOptions,
+                        optionLabel = { "${it}日" },
+                        onSelected = { billingDay = it },
+                        enabled = !isSaving,
+                    )
+
+                    DropdownField(
+                        label = "还款日（1-28，必填）",
+                        selected = dueDay,
+                        options = dayOptions,
+                        optionLabel = { "${it}日" },
+                        onSelected = { dueDay = it },
+                        enabled = !isSaving,
+                    )
+                }
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     val cents = initialBalanceCents ?: return@TextButton
-                    onConfirm(name.trim(), cents, selectedType)
+                    onConfirm(
+                        name.trim(),
+                        cents,
+                        selectedType,
+                        if (isCreditCard) creditLimitCents else null,
+                        if (isCreditCard) billingDay else null,
+                        if (isCreditCard) dueDay else null,
+                    )
                 },
                 enabled = canSave,
             ) {
@@ -77,102 +201,6 @@ fun AddAccountDialog(
             }
         },
     )
-}
-
-@Composable
-private fun AddAccountForm(
-    name: String,
-    onNameChange: (String) -> Unit,
-    balanceText: String,
-    onBalanceChange: (String) -> Unit,
-    balanceInvalid: Boolean,
-    selectedType: AccountType,
-    onTypeSelected: (AccountType) -> Unit,
-    errorMessage: String?,
-) {
-    var typeMenuExpanded by remember { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
-            value = name,
-            onValueChange = onNameChange,
-            label = { Text(text = "账户名称") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        OutlinedTextField(
-            value = balanceText,
-            onValueChange = onBalanceChange,
-            label = { Text(text = "初始余额（元）") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            isError = balanceInvalid,
-            supportingText = if (balanceInvalid) {
-                { Text(text = "请输入不小于 0 且最多两位小数的金额") }
-            } else {
-                null
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        AccountTypeDropdown(
-            selectedType = selectedType,
-            expanded = typeMenuExpanded,
-            onExpandedChange = { typeMenuExpanded = it },
-            onTypeSelected = {
-                onTypeSelected(it)
-                typeMenuExpanded = false
-            },
-        )
-
-        if (errorMessage != null) {
-            Text(
-                text = errorMessage,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AccountTypeDropdown(
-    selectedType: AccountType,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onTypeSelected: (AccountType) -> Unit,
-) {
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = onExpandedChange,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        OutlinedTextField(
-            value = selectedType.displayName(),
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(text = "账户类型") },
-            trailingIcon = {
-                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-            },
-            modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { onExpandedChange(false) },
-        ) {
-            AccountType.entries.forEach { type ->
-                DropdownMenuItem(
-                    text = { Text(text = type.displayName()) },
-                    onClick = { onTypeSelected(type) },
-                )
-            }
-        }
-    }
 }
 
 private fun AccountType.displayName(): String = when (this) {
@@ -190,30 +218,7 @@ private fun AddAccountDialogPreview() {
             errorMessage = null,
             isSaving = false,
             onDismiss = {},
-            onConfirm = { _, _, _ -> },
+            onConfirm = { _, _, _, _, _, _ -> },
         )
-    }
-}
-
-@Preview(showBackground = true, widthDp = 360)
-@Composable
-private fun AddAccountFormPreview() {
-    NiceNoteTheme {
-        Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            tonalElevation = 6.dp,
-        ) {
-            AddAccountForm(
-                name = "招商银行借记卡",
-                onNameChange = {},
-                balanceText = "1000.00",
-                onBalanceChange = {},
-                balanceInvalid = false,
-                selectedType = AccountType.BANK_DEBIT,
-                onTypeSelected = {},
-                errorMessage = "账户名称已存在",
-            )
-        }
     }
 }

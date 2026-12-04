@@ -14,18 +14,34 @@ class AddAccountUseCase @Inject constructor(
         name: String,
         type: AccountType,
         initialBalanceCents: Long,
+        creditLimitCents: Long? = null,
+        billingDay: Int? = null,
+        dueDay: Int? = null,
     ) {
         require(name.isNotBlank()) { "账户名称不能为空" }
         require(initialBalanceCents >= 0) { "初始余额不能为负" }
+
+        val isCreditCard = type == AccountType.CREDIT
+        if (isCreditCard) {
+            require(creditLimitCents != null && creditLimitCents >= 0) {
+                "信用卡额度不能为空且不能为负"
+            }
+            require(billingDay != null && billingDay in 1..28) {
+                "账单日必须在 1-28 之间"
+            }
+            require(dueDay != null && dueDay in 1..28) {
+                "还款日必须在 1-28 之间"
+            }
+        }
 
         val account = Account(
             id = UUID.randomUUID().toString(),
             type = type,
             name = name.trim(),
             balanceCents = initialBalanceCents,
-            creditLimitCents = null,
-            billingDay = null,
-            dueDay = null,
+            creditLimitCents = if (isCreditCard) creditLimitCents else null,
+            billingDay = if (isCreditCard) billingDay else null,
+            dueDay = if (isCreditCard) dueDay else null,
             enabled = true,
             createdAt = System.currentTimeMillis(),
         )
