@@ -75,6 +75,8 @@ class DashboardRepositoryImpl @Inject constructor(
                     totalBalanceCents = investmentSummary.totalBalanceCents,
                     buyCents = investmentSummary.buyCents,
                     sellCents = investmentSummary.sellCents,
+                    transferInCents = investmentSummary.transferInCents,
+                    transferOutCents = investmentSummary.transferOutCents,
                 ),
                 debtSummary = DebtSummary(
                     receivableCents = receivable?.totalCents ?: 0L,
