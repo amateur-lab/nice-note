@@ -1,9 +1,11 @@
 package com.nicenote.data.local.dao
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.nicenote.data.local.entity.TransferGroupEntity
 import com.nicenote.data.local.model.InvestmentSummaryRow
 import com.nicenote.data.local.model.RecentExpenseRow
@@ -28,8 +30,13 @@ interface TransferGroupDao {
     suspend fun deleteById(id: String): Int
 
     /**
-     * 最近记录：按交易组聚合，金额取组内分录金额，账户名称去重拼接。
+     * 最近记录（Paging 3）：按交易组聚合，金额取组内分录金额，账户名称去重拼接。
+     * 查询不写 LIMIT：分页由 Room 的 LimitOffsetPagingSource 按 Pager 的
+     * PagingConfig 追加 LIMIT/OFFSET。g.id 为交易组主键，GROUP BY g.id 后每行唯一；
+     * ORDER BY 追加 g.id DESC 保证同一时间戳下顺序稳定，翻页不重不漏。
+     * 联表查询标注 @Transaction；Room 首次加载会在事务内完成计数与取数。
      */
+    @Transaction
     @Query(
         """
         SELECT g.id AS id,
@@ -46,10 +53,9 @@ interface TransferGroupDao {
         INNER JOIN accounts a ON a.id = e.account_id
         GROUP BY g.id
         ORDER BY g.occurred_at_epoch DESC, g.id DESC
-        LIMIT :limit
         """,
     )
-    fun observeRecent(limit: Int): Flow<List<RecentRecordRow>>
+    fun recentRecordsPagingSource(): PagingSource<Int, RecentRecordRow>
 
     /**
      * 退款/报销表单的“关联原支出”下拉：最近 [limit] 条支出交易组（EXPENSE），

@@ -1,5 +1,6 @@
 package com.nicenote.domain.usecase
 
+import androidx.paging.PagingSource
 import com.nicenote.domain.model.AdjustmentInput
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.DebtInput
@@ -216,8 +217,8 @@ class RecordDebtUseCasesTest {
 
         override suspend fun getRecordDetail(groupId: String): RecordDetail? = null
 
-        override fun observeRecentRecords(limit: Int): Flow<List<RecentRecord>> =
-            flowOf(emptyList<RecentRecord>())
+        override fun recentRecordsPagingSource(): PagingSource<Int, RecentRecord> =
+            emptyRecentRecordsPagingSource()
 
         override fun observeRecentExpenses(limit: Int): Flow<List<RecentExpense>> =
             flowOf(emptyList<RecentExpense>())

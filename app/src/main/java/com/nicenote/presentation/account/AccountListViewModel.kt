@@ -2,16 +2,20 @@ package com.nicenote.presentation.account
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import com.nicenote.domain.exception.DuplicateAccountNameException
-import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.usecase.AddAccountUseCase
-import com.nicenote.domain.usecase.GetAccountsUseCase
+import com.nicenote.domain.usecase.GetDashboardUseCase
 import com.nicenote.domain.usecase.GetRecentRecordsUseCase
 import com.nicenote.domain.usecase.GetSubCategoriesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,9 +25,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+private const val RECENT_RECORDS_PAGE_SIZE = 20
+
 data class AccountListUiState(
-    val accounts: List<Account> = emptyList(),
-    val recentRecords: List<RecentRecord> = emptyList(),
+    /** 净资产快照，与账户透视顶部资产卡片同口径。 */
+    val netAssetsCents: Long = 0L,
+    /** 用于空态引导：没有任何账户时提示先新增账户。 */
+    val hasAccounts: Boolean = false,
     /** sub_category_id -> 当前名称；分类改名后最近记录同步展示新名。 */
     val subCategoryNames: Map<String, String> = emptyMap(),
     val isLoading: Boolean = true,
@@ -40,7 +48,7 @@ private data class AddAccountDialogState(
 
 @HiltViewModel
 class AccountListViewModel @Inject constructor(
-    getAccounts: GetAccountsUseCase,
+    getDashboard: GetDashboardUseCase,
     getRecentRecords: GetRecentRecordsUseCase,
     getSubCategories: GetSubCategoriesUseCase,
     private val addAccountUseCase: AddAccountUseCase,
@@ -48,15 +56,28 @@ class AccountListViewModel @Inject constructor(
 
     private val dialogState = MutableStateFlow(AddAccountDialogState())
 
+    /**
+     * 最近记录分页流。Pager 放在 ViewModel，Room 提供 PagingSource；
+     * cachedIn 让旋转屏幕/切换 Tab 后保留已加载页，避免重复查询。
+     */
+    val recentRecords: Flow<PagingData<RecentRecord>> = Pager(
+        config = PagingConfig(
+            pageSize = RECENT_RECORDS_PAGE_SIZE,
+            initialLoadSize = RECENT_RECORDS_PAGE_SIZE,
+            enablePlaceholders = false,
+        ),
+        pagingSourceFactory = { getRecentRecords.pagingSource() },
+    ).flow.cachedIn(viewModelScope)
+
     val uiState: StateFlow<AccountListUiState> = combine(
-        getAccounts(),
-        getRecentRecords(),
+        // 复用账户透视的聚合数据：净资产与账户/债务快照口径完全一致。
+        getDashboard(),
         getSubCategories(),
         dialogState,
-    ) { accounts, recentRecords, subCategories, dialog ->
+    ) { dashboard, subCategories, dialog ->
         AccountListUiState(
-            accounts = accounts,
-            recentRecords = recentRecords,
+            netAssetsCents = dashboard.assetSnapshot().netAssetsCents,
+            hasAccounts = dashboard.accounts.isNotEmpty(),
             subCategoryNames = subCategories.associate { it.id to it.name },
             isLoading = false,
             isAddDialogVisible = dialog.isVisible,

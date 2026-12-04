@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -43,6 +44,17 @@ private const val CATEGORY_MANAGEMENT_ROUTE = "categories"
 
 private fun accountDetailRoute(accountId: String): String = "account/$accountId"
 
+/** 底部 Tab 切换：统一保存/恢复状态，避免重复入栈。 */
+private fun NavHostController.navigateToTab(tab: MainTab) {
+    navigate(tab.route) {
+        popUpTo(graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 @Composable
 fun NiceNoteApp() {
     val navController = rememberNavController()
@@ -59,15 +71,7 @@ fun NiceNoteApp() {
                     MainTab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = currentRoute == tab.route,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { navController.navigateToTab(tab) },
                             icon = {
                                 Icon(
                                     imageVector = tab.icon,
@@ -90,9 +94,8 @@ fun NiceNoteApp() {
         ) {
             composable(MainTab.RECORDS.route) {
                 AccountListRoute(
-                    onAccountClick = { accountId ->
-                        navController.navigate(accountDetailRoute(accountId))
-                    },
+                    // 净资产卡片点击直达“账户透视”Tab。
+                    onNetAssetsClick = { navController.navigateToTab(MainTab.OVERVIEW) },
                     onManageCategoriesClick = {
                         navController.navigate(CATEGORY_MANAGEMENT_ROUTE)
                     },
