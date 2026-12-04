@@ -102,7 +102,7 @@ status: OPEN | SETTLED
 note
 ```
 
-### 2.5 投资持仓
+### 2.5 投资持仓与交易明细
 
 ```
 InvestmentPosition
@@ -110,11 +110,28 @@ id
 accountId
 symbol
 quantityMilli: Long      // 千分之一股，避免浮点与 TypeConverter
-costCents: Long
-marketValueCents: Long   // 手动维护，不参与账户余额
+costCents: Long          // 当前持仓总成本（移动加权平均）
+marketValueCents: Long   // 手动维护，不参与账户余额；未接行情前按成本维护
 realizedPnlCents: Long
 updatedAt: Long
 ```
+
+```
+InvestmentTrade
+groupId: String          // 与交易组一一对应，group_id 即主键
+accountId
+symbol
+side: BUY | SELL
+quantityMilli: Long
+unitPriceCents: Long
+amountCents: Long
+costBasisCents: Long     // 卖出成本（移动加权平均）
+realizedPnlCents: Long   // 单笔已实现盈亏
+occurredAtEpoch: Long
+```
+
+`investment_trades` 是投资交易的事实来源；`investment_positions` 是由明细在同一事务内
+重算出的聚合缓存。修改/删除交易组时通过重放该标的的全部明细恢复持仓、成本与已实现盈亏。
 
 v1 不接行情，市值可手动更新；投资透视单独展示。
 
@@ -129,7 +146,8 @@ v1 不接行情，市值可手动更新；投资透视单独展示。
 | ledger_entries | 分录 |
 | counterparties | 往来对象 |
 | debts | 债权债务 |
-| investment_positions | 投资持仓 |
+| investment_positions | 投资持仓聚合缓存 |
+| investment_trades | 投资交易明细（持仓回滚的事实来源） |
 | sub_categories | 自定义类型 |
 | projects | 自定义项目 |
 
@@ -207,6 +225,43 @@ CREATE TABLE debts (
 CREATE INDEX idx_debt_status_due ON debts(status, due_date_epoch);
 ```
 
+`investment_positions`（持仓聚合缓存）：
+
+```sql
+CREATE TABLE investment_positions (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  quantity_milli INTEGER NOT NULL,
+  cost_cents INTEGER NOT NULL,
+  market_value_cents INTEGER NOT NULL,
+  realized_pnl_cents INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY(account_id) REFERENCES accounts(id)
+);
+CREATE UNIQUE INDEX idx_position_account_symbol ON investment_positions(account_id, symbol);
+```
+
+`investment_trades`（投资交易明细，group_id 与交易组一一对应）：
+
+```sql
+CREATE TABLE investment_trades (
+  group_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL,
+  quantity_milli INTEGER NOT NULL,
+  unit_price_cents INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  cost_basis_cents INTEGER NOT NULL,
+  realized_pnl_cents INTEGER NOT NULL,
+  occurred_at_epoch INTEGER NOT NULL,
+  FOREIGN KEY(group_id) REFERENCES transfer_groups(id) ON DELETE CASCADE,
+  FOREIGN KEY(account_id) REFERENCES accounts(id)
+);
+CREATE INDEX idx_trade_position ON investment_trades(account_id, symbol, occurred_at_epoch);
+```
+
 金额全部用 `Long` 分存储，避免浮点误差；UI 层格式化为两位小数。
 
 ## 4. 事务与余额一致性实现
@@ -217,17 +272,20 @@ CREATE INDEX idx_debt_status_due ON debts(status, due_date_epoch);
 suspend fun recordGroup(
   group: TransferGroup,
   entries: List<LedgerEntryDraft>,
-  debtOps: List<DebtOp> = emptyList(),
-  positionOps: List<PositionOp> = emptyList()
+  positionTrade: InvestmentTradeDraft? = null,
+  // 债务切片接入后扩展 debtOps
 ) = db.withTransaction {
-  validate(group, entries)
+  validate(group, entries, positionTrade)
   // applyEntry 返回更新后的余额，用于填充对应分录的 balanceAfterCents
   // 必须先更新余额，再构造并插入分录，否则 balanceAfterCents 为旧值
   val applied = entries.map { e -> applyEntry(e) }
   groupDao.insert(group)
   entryDao.insertAll(applied.toEntities())
-  debtDao.apply(debtOps)
-  positionDao.apply(positionOps)
+  positionTrade?.let {
+    tradeDao.insert(it.toEntity(group))
+    // 按该标的全部 investment_trades 明细重算 investment_positions
+    recomputePosition(it.accountId, it.symbol)
+  }
 }
 ```
 
@@ -316,7 +374,10 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 **投资交易 `INVEST_TRADE`**：
 
 - 只生成**一条**与投资账户现金相关的分录：买入为 CREDIT（现金减少），卖出为 DEBIT（现金增加）。
-- 持仓数量、成本、已实现盈亏写入 `InvestmentPosition` 表，**不生成分录**。
+- 交易明细写入 `investment_trades`，持仓数量、成本、已实现盈亏由明细重算后写入
+  `investment_positions`，**不生成分录**。
+- 卖出成本采用移动加权平均：卖出成本 = floor(当前持仓成本 × 卖出数量 / 当前持仓数量)，
+  已实现盈亏 = 卖出金额 − 卖出成本。
 - 买入时 `quantityMilli` 和单价必填，`amountCents = quantityMilli × 单价 / 1000` 由系统计算并作为分录金额，用户不可单独编辑金额。
 - 卖出时同时更新 `realizedPnlCents`，不进入日常收支统计。
 - 单价以“分”为单位（unitPriceCents: Long），amountCents = (quantityMilli * unitPriceCents) / 1000，采用向下取整到分；若用户期望的成交金额与系统计算结果不一致，以系统计算为准，买入金额不得超过投资账户现金余额。

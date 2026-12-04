@@ -1,6 +1,7 @@
 package com.nicenote.data.repository
 
 import com.nicenote.data.local.dao.AccountDao
+import com.nicenote.data.local.dao.InvestmentPositionDao
 import com.nicenote.data.local.dao.TransferGroupDao
 import com.nicenote.data.local.entity.toDomain
 import com.nicenote.domain.model.CategoryExpense
@@ -15,6 +16,7 @@ import javax.inject.Inject
 class DashboardRepositoryImpl @Inject constructor(
     private val accountDao: AccountDao,
     private val transferGroupDao: TransferGroupDao,
+    private val investmentPositionDao: InvestmentPositionDao,
 ) : DashboardRepository {
 
     override fun observeDashboard(
@@ -24,7 +26,8 @@ class DashboardRepositoryImpl @Inject constructor(
         accountDao.observeAll(),
         transferGroupDao.observeMonthlyTotals(monthStartEpoch, monthEndEpoch),
         transferGroupDao.observeExpenseBySubCategory(monthStartEpoch, monthEndEpoch),
-    ) { accountEntities, totals, categoryRows ->
+        investmentPositionDao.observeTotalMarketValue(),
+    ) { accountEntities, totals, categoryRows, investmentMarketValueCents ->
         val incomeCents = totals
             .firstOrNull { it.semanticType == SemanticType.INCOME }
             ?.totalCents
@@ -52,6 +55,7 @@ class DashboardRepositoryImpl @Inject constructor(
                     amountCents = row.totalCents,
                 )
             },
+            investmentMarketValueCents = investmentMarketValueCents,
         )
     }
 }

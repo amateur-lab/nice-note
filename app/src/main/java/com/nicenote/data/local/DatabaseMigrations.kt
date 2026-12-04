@@ -57,3 +57,55 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+/**
+ * 2 -> 3：新增投资持仓缓存表与投资交易明细表（切片 10）。
+ * investment_trades 是回滚/盈亏重算的事实来源，investment_positions 由其在同一事务内重算。
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `investment_positions` (
+                `id` TEXT NOT NULL,
+                `account_id` TEXT NOT NULL,
+                `symbol` TEXT NOT NULL,
+                `quantity_milli` INTEGER NOT NULL,
+                `cost_cents` INTEGER NOT NULL,
+                `market_value_cents` INTEGER NOT NULL,
+                `realized_pnl_cents` INTEGER NOT NULL,
+                `updated_at` INTEGER NOT NULL,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `idx_position_account_symbol` ON " +
+                "`investment_positions` (`account_id`, `symbol`)",
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `investment_trades` (
+                `group_id` TEXT NOT NULL,
+                `account_id` TEXT NOT NULL,
+                `symbol` TEXT NOT NULL,
+                `side` TEXT NOT NULL,
+                `quantity_milli` INTEGER NOT NULL,
+                `unit_price_cents` INTEGER NOT NULL,
+                `amount_cents` INTEGER NOT NULL,
+                `cost_basis_cents` INTEGER NOT NULL,
+                `realized_pnl_cents` INTEGER NOT NULL,
+                `occurred_at_epoch` INTEGER NOT NULL,
+                PRIMARY KEY(`group_id`),
+                FOREIGN KEY(`group_id`) REFERENCES `transfer_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_trade_position` ON `investment_trades` " +
+                "(`account_id`, `symbol`, `occurred_at_epoch`)",
+        )
+    }
+}

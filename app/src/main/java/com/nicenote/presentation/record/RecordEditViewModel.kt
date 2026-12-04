@@ -4,14 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.exception.CreditLimitExceededException
 import com.nicenote.domain.exception.InsufficientBalanceException
+import com.nicenote.domain.exception.InsufficientHoldingException
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.usecase.DeleteRecordUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
 import com.nicenote.domain.usecase.GetRecordDetailUseCase
 import com.nicenote.domain.usecase.RecordCreditCardRepayUseCase
+import com.nicenote.domain.usecase.RecordInvestmentTradeUseCase
+import com.nicenote.domain.usecase.RecordInvestTransferUseCase
 import com.nicenote.domain.usecase.RecordTransactionUseCase
+import com.nicenote.domain.usecase.RecordTransferUseCase
 import com.nicenote.domain.usecase.UpdateRecordUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -32,6 +37,10 @@ data class RecordInput(
     val note: String,
     val occurredAtEpoch: Long,
     val targetAccountId: String? = null,
+    val tradeSymbol: String? = null,
+    val tradeSide: TradeSide? = null,
+    val quantityMilli: Long? = null,
+    val unitPriceCents: Long? = null,
 )
 
 data class RecordEditUiState(
@@ -66,6 +75,9 @@ class RecordEditViewModel @Inject constructor(
     private val getRecordDetail: GetRecordDetailUseCase,
     private val recordTransaction: RecordTransactionUseCase,
     private val recordCreditCardRepay: RecordCreditCardRepayUseCase,
+    private val recordTransfer: RecordTransferUseCase,
+    private val recordInvestTransfer: RecordInvestTransferUseCase,
+    private val recordInvestmentTrade: RecordInvestmentTradeUseCase,
     private val updateRecord: UpdateRecordUseCase,
     private val deleteRecord: DeleteRecordUseCase,
 ) : ViewModel() {
@@ -153,26 +165,68 @@ class RecordEditViewModel @Inject constructor(
                         projectId = detail.projectId,
                         linkedGroupId = detail.linkedGroupId,
                         note = input.note,
-                    )
-                } else if (input.semanticType == SemanticType.CREDIT_CARD_REPAY) {
-                    recordCreditCardRepay(
-                        payerAccountId = input.accountId,
-                        creditCardAccountId = requireNotNull(input.targetAccountId) {
-                            "请选择要还款的信用卡"
-                        },
-                        amountCents = input.amountCents,
-                        note = input.note,
-                        occurredAtEpoch = input.occurredAtEpoch,
+                        tradeSymbol = input.tradeSymbol,
+                        tradeSide = input.tradeSide,
+                        quantityMilli = input.quantityMilli,
+                        unitPriceCents = input.unitPriceCents,
                     )
                 } else {
-                    recordTransaction(
-                        semanticType = input.semanticType,
-                        accountId = input.accountId,
-                        amountCents = input.amountCents,
-                        subCategoryId = input.subCategoryId,
-                        note = input.note,
-                        occurredAtEpoch = input.occurredAtEpoch,
-                    )
+                    when (input.semanticType) {
+                        SemanticType.CREDIT_CARD_REPAY -> recordCreditCardRepay(
+                            payerAccountId = input.accountId,
+                            creditCardAccountId = requireNotNull(input.targetAccountId) {
+                                "请选择要还款的信用卡"
+                            },
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.TRANSFER -> recordTransfer(
+                            fromAccountId = input.accountId,
+                            toAccountId = requireNotNull(input.targetAccountId) {
+                                "请选择转入账户"
+                            },
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.INVEST_TRANSFER -> recordInvestTransfer(
+                            fromAccountId = input.accountId,
+                            investmentAccountId = requireNotNull(input.targetAccountId) {
+                                "请选择投资账户"
+                            },
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.INVEST_TRADE -> recordInvestmentTrade(
+                            accountId = input.accountId,
+                            symbol = requireNotNull(input.tradeSymbol) {
+                                "请填写标的名称/代码"
+                            },
+                            side = requireNotNull(input.tradeSide) { "请选择买卖方向" },
+                            quantityMilli = requireNotNull(input.quantityMilli) {
+                                "请填写数量"
+                            },
+                            unitPriceCents = requireNotNull(input.unitPriceCents) {
+                                "请填写单价"
+                            },
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        else -> recordTransaction(
+                            semanticType = input.semanticType,
+                            accountId = input.accountId,
+                            amountCents = input.amountCents,
+                            subCategoryId = input.subCategoryId,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+                    }
                 }
                 actionState.update { it.copy(isSaving = false, saveCompleted = true) }
             } catch (e: InsufficientBalanceException) {
@@ -183,8 +237,16 @@ class RecordEditViewModel @Inject constructor(
                 actionState.update {
                     it.copy(isSaving = false, errorMessage = e.message ?: "信用卡额度不足")
                 }
+            } catch (e: InsufficientHoldingException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = e.message ?: "持仓数量不足")
+                }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: IllegalArgumentException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = e.message ?: "保存失败，请重试")
+                }
             } catch (_: Exception) {
                 actionState.update {
                     it.copy(isSaving = false, errorMessage = "保存失败，请重试")
@@ -210,6 +272,13 @@ class RecordEditViewModel @Inject constructor(
             } catch (e: CreditLimitExceededException) {
                 actionState.update {
                     it.copy(isSaving = false, errorMessage = e.message ?: "信用卡额度不足，无法删除")
+                }
+            } catch (e: InsufficientHoldingException) {
+                actionState.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = e.message ?: "持仓数量不足，无法删除",
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e

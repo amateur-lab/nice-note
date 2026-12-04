@@ -10,6 +10,8 @@ data class DashboardData(
     val accounts: List<Account>,
     val monthlySummary: MonthlySummary,
     val categoryExpenses: List<CategoryExpense>,
+    /** 投资持仓市值合计；与投资账户现金余额相加才是投资资产。 */
+    val investmentMarketValueCents: Long = 0L,
 )
 
 /**

@@ -19,3 +19,19 @@ fun parseYuanToCents(text: String): Long? {
         null
     }
 }
+
+/**
+ * 将用户输入的“股数”解析为千分之一股（quantityMilli）。
+ * 最多三位小数；非法输入、负数或溢出返回 null。
+ */
+fun parseQuantityToMilli(text: String): Long? {
+    val quantity = text.trim().toBigDecimalOrNull() ?: return null
+    if (quantity < BigDecimal.ZERO) return null
+    return try {
+        quantity.setScale(3, RoundingMode.UNNECESSARY)
+            .movePointRight(3)
+            .longValueExact()
+    } catch (_: ArithmeticException) {
+        null
+    }
+}
