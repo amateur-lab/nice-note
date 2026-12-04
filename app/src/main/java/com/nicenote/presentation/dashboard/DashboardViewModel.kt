@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.CategoryAmount
 import com.nicenote.domain.model.DashboardData
 import com.nicenote.domain.model.DashboardRangeOption
 import com.nicenote.domain.model.DashboardTimeRange
@@ -33,7 +34,8 @@ data class DashboardUiState(
     val customStartDate: LocalDate? = null,
     val customEndDate: LocalDate? = null,
     val periodSummary: PeriodSummaryUiState = PeriodSummaryUiState(),
-    val categoryExpenses: List<CategoryExpenseUiState> = emptyList(),
+    val expenseCategories: List<CategoryShareUiState> = emptyList(),
+    val incomeCategories: List<CategoryShareUiState> = emptyList(),
     val investmentSummary: InvestmentSummaryUiState = InvestmentSummaryUiState(),
     val accountGroups: List<AccountGroupUiState> = emptyList(),
     val debtSummary: DebtSummaryUiState = DebtSummaryUiState(),
@@ -52,7 +54,7 @@ data class PeriodSummaryUiState(
     val balanceCents: Long = 0,
 )
 
-data class CategoryExpenseUiState(
+data class CategoryShareUiState(
     val subCategoryId: String?,
     val label: String,
     val amountCents: Long,
@@ -160,23 +162,8 @@ private fun DashboardData.toUiState(
         }
     }
 
-    val categoryTotalCents = categoryExpenses.sumOf { it.amountCents }
-    val categoryItems = categoryExpenses.map { category ->
-        CategoryExpenseUiState(
-            subCategoryId = category.subCategoryId,
-            label = category.subCategoryId
-                ?.let { id -> subCategoryNames[id] ?: id }
-                ?: "未分类",
-            amountCents = category.amountCents,
-            percent = if (categoryTotalCents > 0) {
-                ((category.amountCents * 100 + categoryTotalCents / 2) / categoryTotalCents)
-                    .toInt()
-                    .coerceIn(0, 100)
-            } else {
-                0
-            },
-        )
-    }
+    val expenseCategoryItems = expenseCategories.toCategoryShareItems(subCategoryNames)
+    val incomeCategoryItems = incomeCategories.toCategoryShareItems(subCategoryNames)
 
     return DashboardUiState(
         isLoading = false,
@@ -191,7 +178,8 @@ private fun DashboardData.toUiState(
             expenseCents = periodSummary.expenseCents,
             balanceCents = periodSummary.balanceCents,
         ),
-        categoryExpenses = categoryItems,
+        expenseCategories = expenseCategoryItems,
+        incomeCategories = incomeCategoryItems,
         investmentSummary = InvestmentSummaryUiState(
             totalBalanceCents = investmentSummary.totalBalanceCents,
             buyCents = investmentSummary.buyCents,
@@ -205,4 +193,27 @@ private fun DashboardData.toUiState(
             payableCount = debtSummary.payableCount,
         ),
     )
+}
+
+/** 将同一区间的分类金额换算为展示项与占比；收入、支出共用。 */
+private fun List<CategoryAmount>.toCategoryShareItems(
+    subCategoryNames: Map<String, String>,
+): List<CategoryShareUiState> {
+    val totalCents = sumOf { it.amountCents }
+    return map { category ->
+        CategoryShareUiState(
+            subCategoryId = category.subCategoryId,
+            label = category.subCategoryId
+                ?.let { id -> subCategoryNames[id] ?: id }
+                ?: "未分类",
+            amountCents = category.amountCents,
+            percent = if (totalCents > 0) {
+                ((category.amountCents * 100 + totalCents / 2) / totalCents)
+                    .toInt()
+                    .coerceIn(0, 100)
+            } else {
+                0
+            },
+        )
+    }
 }

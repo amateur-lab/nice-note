@@ -9,7 +9,7 @@ import com.nicenote.data.local.model.InvestmentSummaryRow
 import com.nicenote.data.local.model.RecentExpenseRow
 import com.nicenote.data.local.model.RecentRecordRow
 import com.nicenote.data.local.model.SemanticTotalRow
-import com.nicenote.data.local.model.SubCategoryExpenseRow
+import com.nicenote.data.local.model.SubCategoryTotalRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -95,7 +95,7 @@ interface TransferGroupDao {
     ): Flow<List<SemanticTotalRow>>
 
     /**
-     * 支出类别占比：按 sub_category_id 聚合 startEpoch（含）至 endEpoch（不含）内的支出金额，降序。
+     * 支出分类占比：按 sub_category_id 聚合 startEpoch（含）至 endEpoch（不含）内的支出金额，降序。
      * sub_category_id 为 NULL 的支出单独成组。
      */
     @Query(
@@ -114,7 +114,29 @@ interface TransferGroupDao {
     fun observeExpenseBySubCategory(
         startEpoch: Long,
         endEpoch: Long,
-    ): Flow<List<SubCategoryExpenseRow>>
+    ): Flow<List<SubCategoryTotalRow>>
+
+    /**
+     * 收入分类占比：按 sub_category_id 聚合 startEpoch（含）至 endEpoch（不含）内的收入金额，降序。
+     * sub_category_id 为 NULL 的收入单独成组。
+     */
+    @Query(
+        """
+        SELECT g.sub_category_id AS sub_category_id,
+               SUM(e.amount_cents) AS total_cents
+        FROM transfer_groups g
+        INNER JOIN ledger_entries e ON e.group_id = g.id
+        WHERE g.semantic_type = 'INCOME'
+          AND g.occurred_at_epoch >= :startEpoch
+          AND g.occurred_at_epoch < :endEpoch
+        GROUP BY g.sub_category_id
+        ORDER BY total_cents DESC
+        """,
+    )
+    fun observeIncomeBySubCategory(
+        startEpoch: Long,
+        endEpoch: Long,
+    ): Flow<List<SubCategoryTotalRow>>
 
     /**
      * 投资透视聚合：所有投资账户当前余额合计（快照）+
