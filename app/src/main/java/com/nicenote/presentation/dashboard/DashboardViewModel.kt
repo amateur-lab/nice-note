@@ -46,6 +46,13 @@ data class AccountGroupUiState(
     val title: String,
     val accounts: List<Account>,
     val totalCents: Long,
+    /** 投资分组内按账户索引的本月买卖金额；其他分组为空。 */
+    val investmentFlows: Map<String, InvestmentFlowUiState> = emptyMap(),
+)
+
+data class InvestmentFlowUiState(
+    val buyCents: Long,
+    val sellCents: Long,
 )
 
 private val accountGroupOrder = listOf(
@@ -79,6 +86,13 @@ private fun DashboardData.toUiState(): DashboardUiState {
         .filter { it.type == AccountType.CREDIT }
         .sumOf { it.balanceCents }
 
+    val investmentFlowsByAccount = investmentFlows.associate { flow ->
+        flow.accountId to InvestmentFlowUiState(
+            buyCents = flow.buyCents,
+            sellCents = flow.sellCents,
+        )
+    }
+
     val groups = accountGroupOrder.mapNotNull { type ->
         val members = accounts.filter { it.type == type }
         if (members.isEmpty()) {
@@ -89,6 +103,11 @@ private fun DashboardData.toUiState(): DashboardUiState {
                 title = type.displayName(),
                 accounts = members,
                 totalCents = members.sumOf { it.balanceCents },
+                investmentFlows = if (type == AccountType.INVESTMENT) {
+                    investmentFlowsByAccount
+                } else {
+                    emptyMap()
+                },
             )
         }
     }

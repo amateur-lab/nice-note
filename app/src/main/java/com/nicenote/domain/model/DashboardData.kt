@@ -10,6 +10,16 @@ data class DashboardData(
     val accounts: List<Account>,
     val monthlySummary: MonthlySummary,
     val categoryExpenses: List<CategoryExpense>,
+    val investmentFlows: List<InvestmentFlow> = emptyList(),
+)
+
+/**
+ * 单个投资账户的本月现金流：买入为 CREDIT 合计，卖出为 DEBIT 合计。
+ */
+data class InvestmentFlow(
+    val accountId: String,
+    val buyCents: Long,
+    val sellCents: Long,
 )
 
 /**

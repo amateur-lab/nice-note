@@ -317,14 +317,20 @@ private fun AccountGroupCard(group: AccountGroupUiState) {
             }
             group.accounts.forEach { account ->
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
-                AccountRow(account = account)
+                AccountRow(
+                    account = account,
+                    investmentFlow = group.investmentFlows[account.id],
+                )
             }
         }
     }
 }
 
 @Composable
-private fun AccountRow(account: Account) {
+private fun AccountRow(
+    account: Account,
+    investmentFlow: InvestmentFlowUiState? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -337,15 +343,20 @@ private fun AccountRow(account: Account) {
                 text = account.name,
                 style = MaterialTheme.typography.titleSmall,
             )
-            if (account.type == AccountType.CREDIT) {
+            val supportingText = when {
+                account.type == AccountType.CREDIT ->
+                    "剩余额度 ${formatCents(remainingCreditCents(account))}"
+
+                account.type == AccountType.INVESTMENT ->
+                    "本月买入：${formatCents(investmentFlow?.buyCents ?: 0L)} · " +
+                        "本月卖出：${formatCents(investmentFlow?.sellCents ?: 0L)}"
+
+                !account.enabled -> "已停用"
+                else -> null
+            }
+            if (supportingText != null) {
                 Text(
-                    text = "剩余额度 ${formatCents(remainingCreditCents(account))}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (!account.enabled) {
-                Text(
-                    text = "已停用",
+                    text = supportingText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -457,6 +468,30 @@ private fun DashboardScreenPreview() {
                             ),
                         ),
                         totalCents = 1_280_00L,
+                    ),
+                    AccountGroupUiState(
+                        type = AccountType.INVESTMENT,
+                        title = "投资",
+                        accounts = listOf(
+                            Account(
+                                id = "3",
+                                type = AccountType.INVESTMENT,
+                                name = "股票账户",
+                                balanceCents = 8_000_00L,
+                                creditLimitCents = null,
+                                billingDay = null,
+                                dueDay = null,
+                                enabled = true,
+                                createdAt = 2L,
+                            ),
+                        ),
+                        totalCents = 8_000_00L,
+                        investmentFlows = mapOf(
+                            "3" to InvestmentFlowUiState(
+                                buyCents = 5_000_00L,
+                                sellCents = 1_500_00L,
+                            ),
+                        ),
                     ),
                 ),
             ),

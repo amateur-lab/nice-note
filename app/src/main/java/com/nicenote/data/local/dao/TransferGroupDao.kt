@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.nicenote.data.local.entity.TransferGroupEntity
+import com.nicenote.data.local.model.InvestmentFlowRow
 import com.nicenote.data.local.model.RecentRecordRow
 import com.nicenote.data.local.model.SemanticTotalRow
 import com.nicenote.data.local.model.SubCategoryExpenseRow
@@ -37,7 +38,8 @@ interface TransferGroupDao {
                g.note AS note,
                g.occurred_at_epoch AS occurred_at_epoch,
                MAX(e.amount_cents) AS amount_cents,
-               GROUP_CONCAT(DISTINCT a.name) AS account_names
+               GROUP_CONCAT(DISTINCT a.name) AS account_names,
+               MAX(e.direction) AS entry_direction
         FROM transfer_groups g
         INNER JOIN ledger_entries e ON e.group_id = g.id
         INNER JOIN accounts a ON a.id = e.account_id
@@ -90,4 +92,26 @@ interface TransferGroupDao {
         startEpoch: Long,
         endEpoch: Long,
     ): Flow<List<SubCategoryExpenseRow>>
+
+    /**
+     * 月度投资现金流：按账户聚合投资交易分录。
+     * CREDIT 为买入（现金减少），DEBIT 为卖出（现金增加）。
+     */
+    @Query(
+        """
+        SELECT e.account_id AS account_id,
+               e.direction AS direction,
+               SUM(e.amount_cents) AS total_cents
+        FROM ledger_entries e
+        INNER JOIN transfer_groups g ON g.id = e.group_id
+        WHERE g.semantic_type = 'INVEST_TRADE'
+          AND g.occurred_at_epoch >= :startEpoch
+          AND g.occurred_at_epoch < :endEpoch
+        GROUP BY e.account_id, e.direction
+        """,
+    )
+    fun observeInvestmentFlows(
+        startEpoch: Long,
+        endEpoch: Long,
+    ): Flow<List<InvestmentFlowRow>>
 }

@@ -100,6 +100,16 @@ class TransactionRepositoryImpl @Inject constructor(
     override fun observeRecentRecords(limit: Int): Flow<List<RecentRecord>> =
         transferGroupDao.observeRecent(limit).map { rows ->
             rows.map { row ->
+                val tradeSide = if (row.semanticType == SemanticType.INVEST_TRADE) {
+                    when (row.entryDirection) {
+                        EntryDirection.CREDIT -> TradeSide.BUY
+                        EntryDirection.DEBIT -> TradeSide.SELL
+                        null -> null
+                    }
+                } else {
+                    null
+                }
+
                 RecentRecord(
                     id = row.id,
                     semanticType = row.semanticType,
@@ -112,6 +122,7 @@ class TransactionRepositoryImpl @Inject constructor(
                         .split(",")
                         .map { it.trim() }
                         .filter { it.isNotEmpty() },
+                    tradeSide = tradeSide,
                 )
             }
         }

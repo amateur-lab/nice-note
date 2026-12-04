@@ -5,6 +5,8 @@ import com.nicenote.data.local.dao.TransferGroupDao
 import com.nicenote.data.local.entity.toDomain
 import com.nicenote.domain.model.CategoryExpense
 import com.nicenote.domain.model.DashboardData
+import com.nicenote.domain.model.EntryDirection
+import com.nicenote.domain.model.InvestmentFlow
 import com.nicenote.domain.model.MonthlySummary
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.repository.DashboardRepository
@@ -24,7 +26,8 @@ class DashboardRepositoryImpl @Inject constructor(
         accountDao.observeAll(),
         transferGroupDao.observeMonthlyTotals(monthStartEpoch, monthEndEpoch),
         transferGroupDao.observeExpenseBySubCategory(monthStartEpoch, monthEndEpoch),
-    ) { accountEntities, totals, categoryRows ->
+        transferGroupDao.observeInvestmentFlows(monthStartEpoch, monthEndEpoch),
+    ) { accountEntities, totals, categoryRows, investmentRows ->
         val incomeCents = totals
             .firstOrNull { it.semanticType == SemanticType.INCOME }
             ?.totalCents
@@ -37,6 +40,22 @@ class DashboardRepositoryImpl @Inject constructor(
             .firstOrNull { it.semanticType == SemanticType.REFUND }
             ?.totalCents
             ?: 0L
+
+        val investmentFlows = investmentRows
+            .groupBy { it.accountId }
+            .map { (accountId, rows) ->
+                InvestmentFlow(
+                    accountId = accountId,
+                    buyCents = rows
+                        .firstOrNull { it.direction == EntryDirection.CREDIT }
+                        ?.totalCents
+                        ?: 0L,
+                    sellCents = rows
+                        .firstOrNull { it.direction == EntryDirection.DEBIT }
+                        ?.totalCents
+                        ?: 0L,
+                )
+            }
 
         DashboardData(
             monthStartEpoch = monthStartEpoch,
@@ -52,6 +71,7 @@ class DashboardRepositoryImpl @Inject constructor(
                     amountCents = row.totalCents,
                 )
             },
+            investmentFlows = investmentFlows,
         )
     }
 }

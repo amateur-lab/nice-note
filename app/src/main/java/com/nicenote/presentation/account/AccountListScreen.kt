@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,6 +39,7 @@ import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.model.subCategoryLabel
 import com.nicenote.presentation.record.RecordEditDialog
 import com.nicenote.presentation.theme.NiceNoteTheme
@@ -206,6 +208,25 @@ private fun RecentRecordRow(
         subCategoryLabel(record.subCategoryId)?.let { add(it) }
     }.joinToString(" · ")
 
+    // 投资交易按分录方向呈现为买入（现金流出）/卖出（现金流入），与收支的语义保持一致。
+    val title = when {
+        record.semanticType == SemanticType.INVEST_TRADE &&
+            record.tradeSide == TradeSide.BUY -> "投资买入"
+        record.semanticType == SemanticType.INVEST_TRADE &&
+            record.tradeSide == TradeSide.SELL -> "投资卖出"
+        else -> record.semanticType.displayName()
+    }
+    val amountText = when (record.tradeSide) {
+        TradeSide.BUY -> "-${formatCents(record.amountCents)}"
+        TradeSide.SELL -> "+${formatCents(record.amountCents)}"
+        null -> formatCents(record.amountCents)
+    }
+    val amountColor = when (record.tradeSide) {
+        TradeSide.BUY -> MaterialTheme.colorScheme.error
+        TradeSide.SELL -> Color(0xFF2E7D32)
+        null -> Color.Unspecified
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -216,7 +237,7 @@ private fun RecentRecordRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = record.semanticType.displayName(),
+                text = title,
                 style = MaterialTheme.typography.titleSmall,
             )
             if (subtitle.isNotBlank()) {
@@ -235,8 +256,9 @@ private fun RecentRecordRow(
             }
         }
         Text(
-            text = formatCents(record.amountCents),
+            text = amountText,
             style = MaterialTheme.typography.titleSmall,
+            color = amountColor,
         )
     }
 }

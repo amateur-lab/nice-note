@@ -109,7 +109,7 @@ note
 - 买入：`CREDIT`，现金减少；
 - 卖出：`DEBIT`，现金增加。
 
-买卖方向可由分录方向还原（`CREDIT` = 买入，`DEBIT` = 卖出）。修改/删除与普通收支一样，走通用交易组回滚逻辑，不重算任何持仓。
+买卖方向可由分录方向还原（`CREDIT` = 买入，`DEBIT` = 卖出）。主界面最近记录据此显示“投资买入/投资卖出”，买入金额带负号、卖出金额带正号。修改/删除与普通收支一样，走通用交易组回滚逻辑，不重算任何持仓。
 
 ## 3. 数据库设计
 
@@ -324,6 +324,7 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 - 总资产：`SUM(balance)` where type in 借记卡、现金、投资账户现金。
 - 总负债：信用卡 `balance` 之和 + 未结清借入债务 `principal - settled`。
 - 月度收支：按 `transfer_groups.occurred_at_epoch` 过滤，`semantic_type IN (INCOME, EXPENSE, REFUND)`；退款以负支出处理。`TRANSFER`、`DEBT_*`、`CREDIT_CARD_REPAY`、`INVEST_*`、`ADJUSTMENT` 不计入收支。
+- 投资月度概况：按 `account_id` 聚合本月 `INVEST_TRADE` 分录，`CREDIT` 合计为买入、`DEBIT` 合计为卖出，展示在投资账户行下方。
 - 类别统计：JOIN 分录与账户，按 category/subCategory 聚合。
 - 单账户流水：按 `ledger_entries.account_id` 与时间倒序，JOIN 交易组展示语义。
 
