@@ -1,5 +1,6 @@
 package com.nicenote.presentation.dashboard
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -38,16 +42,18 @@ import com.nicenote.presentation.util.formatCents
 
 @Composable
 fun DashboardRoute(
+    onAccountClick: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    DashboardScreen(uiState = uiState)
+    DashboardScreen(uiState = uiState, onAccountClick = onAccountClick)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     uiState: DashboardUiState,
+    onAccountClick: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -72,6 +78,7 @@ fun DashboardScreen(
         } else {
             DashboardContent(
                 uiState = uiState,
+                onAccountClick = onAccountClick,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
@@ -83,6 +90,7 @@ fun DashboardScreen(
 @Composable
 private fun DashboardContent(
     uiState: DashboardUiState,
+    onAccountClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -118,7 +126,10 @@ private fun DashboardContent(
                 items = uiState.accountGroups,
                 key = { group -> "group-${group.type}" },
             ) { group ->
-                AccountGroupCard(group = group)
+                AccountGroupCard(
+                    group = group,
+                    onAccountClick = onAccountClick,
+                )
             }
         }
     }
@@ -303,7 +314,7 @@ private fun CategoryExpenseCard(categoryExpenses: List<CategoryExpenseUiState>) 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
-                text = "本月支出类别",
+                text = "本月支出分类",
                 style = MaterialTheme.typography.titleMedium,
             )
             if (categoryExpenses.isEmpty()) {
@@ -359,7 +370,10 @@ private fun CategoryExpenseRow(item: CategoryExpenseUiState) {
 }
 
 @Composable
-private fun AccountGroupCard(group: AccountGroupUiState) {
+private fun AccountGroupCard(
+    group: AccountGroupUiState,
+    onAccountClick: (String) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(
@@ -388,6 +402,7 @@ private fun AccountGroupCard(group: AccountGroupUiState) {
                 AccountRow(
                     account = account,
                     investmentFlow = group.investmentFlows[account.id],
+                    onClick = { onAccountClick(account.id) },
                 )
             }
         }
@@ -398,10 +413,12 @@ private fun AccountGroupCard(group: AccountGroupUiState) {
 private fun AccountRow(
     account: Account,
     investmentFlow: InvestmentFlowUiState? = null,
+    onClick: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -410,6 +427,11 @@ private fun AccountRow(
             Text(
                 text = account.name,
                 style = MaterialTheme.typography.titleSmall,
+                color = if (account.enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
             val supportingText = when {
                 account.type == AccountType.CREDIT ->
@@ -419,12 +441,18 @@ private fun AccountRow(
                     "本月买入：${formatCents(investmentFlow?.buyCents ?: 0L)} · " +
                         "本月卖出：${formatCents(investmentFlow?.sellCents ?: 0L)}"
 
-                !account.enabled -> "已停用"
                 else -> null
             }
             if (supportingText != null) {
                 Text(
                     text = supportingText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!account.enabled) {
+                Text(
+                    text = "已停用",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -443,6 +471,11 @@ private fun AccountRow(
                 )
             }
         }
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowRight,
+            contentDescription = "查看账户详情",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

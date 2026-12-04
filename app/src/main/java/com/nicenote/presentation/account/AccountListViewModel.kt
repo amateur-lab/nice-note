@@ -9,6 +9,7 @@ import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.usecase.AddAccountUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
 import com.nicenote.domain.usecase.GetRecentRecordsUseCase
+import com.nicenote.domain.usecase.GetSubCategoriesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,8 @@ import javax.inject.Inject
 data class AccountListUiState(
     val accounts: List<Account> = emptyList(),
     val recentRecords: List<RecentRecord> = emptyList(),
+    /** sub_category_id -> 当前名称；分类改名后最近记录同步展示新名。 */
+    val subCategoryNames: Map<String, String> = emptyMap(),
     val isLoading: Boolean = true,
     val isAddDialogVisible: Boolean = false,
     val isSaving: Boolean = false,
@@ -39,6 +42,7 @@ private data class AddAccountDialogState(
 class AccountListViewModel @Inject constructor(
     getAccounts: GetAccountsUseCase,
     getRecentRecords: GetRecentRecordsUseCase,
+    getSubCategories: GetSubCategoriesUseCase,
     private val addAccountUseCase: AddAccountUseCase,
 ) : ViewModel() {
 
@@ -47,11 +51,13 @@ class AccountListViewModel @Inject constructor(
     val uiState: StateFlow<AccountListUiState> = combine(
         getAccounts(),
         getRecentRecords(),
+        getSubCategories(),
         dialogState,
-    ) { accounts, recentRecords, dialog ->
+    ) { accounts, recentRecords, subCategories, dialog ->
         AccountListUiState(
             accounts = accounts,
             recentRecords = recentRecords,
+            subCategoryNames = subCategories.associate { it.id to it.name },
             isLoading = false,
             isAddDialogVisible = dialog.isVisible,
             isSaving = dialog.isSaving,

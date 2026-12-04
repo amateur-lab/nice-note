@@ -21,6 +21,7 @@ class RecordTransactionUseCase @Inject constructor(
         accountId: String,
         amountCents: Long,
         subCategoryId: String?,
+        projectId: String?,
         note: String,
         occurredAtEpoch: Long,
     ) {
@@ -48,7 +49,7 @@ class RecordTransactionUseCase @Inject constructor(
                 semanticType = semanticType,
                 category = category,
                 subCategoryId = subCategoryId,
-                projectId = null,
+                projectId = projectId,
                 note = note.trim(),
                 linkedGroupId = null,
             ),

@@ -59,10 +59,9 @@ import com.nicenote.domain.model.DebtDirection
 import com.nicenote.domain.model.DebtItem
 import com.nicenote.domain.model.RecentExpense
 import com.nicenote.domain.model.SemanticType
-import com.nicenote.domain.model.SubCategoryOption
+import com.nicenote.domain.model.SubCategory
+import com.nicenote.domain.model.SubCategoryType
 import com.nicenote.domain.model.TradeSide
-import com.nicenote.domain.model.expenseSubCategories
-import com.nicenote.domain.model.incomeSubCategories
 import com.nicenote.domain.util.TimeUtils
 import com.nicenote.presentation.components.DropdownField
 import com.nicenote.presentation.util.formatCents
@@ -97,10 +96,18 @@ private val RecordType.isDebtIssue: Boolean
 private val RecordType.isDebtSettlement: Boolean
     get() = this == RecordType.DEBT_RECEIVE || this == RecordType.DEBT_REPAY
 
-private fun subCategoriesFor(type: RecordType): List<SubCategoryOption> = when (type) {
-    RecordType.EXPENSE -> expenseSubCategories
-    RecordType.INCOME -> incomeSubCategories
-    else -> emptyList()
+private fun RecordType.subCategoryType(): SubCategoryType? = when (this) {
+    RecordType.EXPENSE -> SubCategoryType.EXPENSE
+    RecordType.INCOME -> SubCategoryType.INCOME
+    else -> null
+}
+
+private fun subCategoriesFor(
+    type: RecordType,
+    all: List<SubCategory>,
+): List<SubCategory> {
+    val subCategoryType = type.subCategoryType() ?: return emptyList()
+    return all.filter { it.enabled && it.type == subCategoryType }
 }
 
 private fun SemanticType.toRecordType(): RecordType = when (this) {
@@ -124,6 +131,14 @@ private fun SemanticType.toRecordType(): RecordType = when (this) {
  */
 private data class ExpenseLinkOption(
     val groupId: String?,
+    val label: String,
+)
+
+/**
+ * 细项（项目）下拉项。id 为 null 表示“不指定”。
+ */
+private data class ProjectOption(
+    val id: String?,
     val label: String,
 )
 
@@ -162,8 +177,9 @@ fun RecordEditDialog(
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTargetAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSubCategoryId by rememberSaveable {
-        mutableStateOf(expenseSubCategories.first().id)
+        mutableStateOf<String?>(null)
     }
+    var selectedProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
     var tradeSideName by rememberSaveable { mutableStateOf(TradeSide.BUY.name) }
     var counterpartyName by rememberSaveable { mutableStateOf("") }
@@ -254,6 +270,18 @@ fun RecordEditDialog(
         }
     }
 
+    // 新增时分类从数据库异步加载：选中当前收入/支出类型下第一个启用分类。
+    // 编辑时保留原分类；若原分类已停用，下拉框为空并提示重新选择。
+    LaunchedEffect(recordType, uiState.areSubCategoriesLoaded, uiState.subCategories) {
+        if (!isEditing && uiState.areSubCategoriesLoaded) {
+            val options = subCategoriesFor(recordType, uiState.subCategories)
+            if (options.none { it.id == selectedSubCategoryId }) {
+                selectedSubCategoryId = options.firstOrNull()?.id
+                selectedProjectId = null
+            }
+        }
+    }
+
     // 编辑模式：记录加载完成后预填表单
     LaunchedEffect(groupId, editingDetail?.groupId) {
         val detail = editingDetail ?: return@LaunchedEffect
@@ -266,8 +294,7 @@ fun RecordEditDialog(
         selectedAccountId = detail.accountId
         selectedTargetAccountId = detail.targetAccountId
         selectedSubCategoryId = detail.subCategoryId
-            ?: subCategoriesFor(type).firstOrNull()?.id
-            ?: expenseSubCategories.first().id
+        selectedProjectId = detail.projectId
         note = detail.note
         tradeSideName = (detail.tradeSide ?: TradeSide.BUY).name
         counterpartyName = detail.counterpartyName.orEmpty()
@@ -405,8 +432,44 @@ fun RecordEditDialog(
         }
     }
 
-    val subCategories = subCategoriesFor(recordType)
+    val subCategories = subCategoriesFor(recordType, uiState.subCategories)
     val selectedSubCategory = subCategories.firstOrNull { it.id == selectedSubCategoryId }
+    val categoryProjects = uiState.projects.filter {
+        it.subCategoryId == selectedSubCategoryId
+    }
+    val enabledCategoryProjects = categoryProjects.filter { it.enabled }
+    // 编辑旧记录时保留已停用的当前细项，避免保存时静默清空。
+    val currentEditingProject = if (
+        isEditing && editingDetail?.subCategoryId == selectedSubCategoryId
+    ) {
+        categoryProjects.firstOrNull { it.id == editingDetail?.projectId }
+    } else {
+        null
+    }
+    val projectOptions = buildList {
+        add(ProjectOption(id = null, label = "不指定"))
+        enabledCategoryProjects.forEach { project ->
+            add(ProjectOption(id = project.id, label = project.name))
+        }
+        if (currentEditingProject != null &&
+            !currentEditingProject.enabled &&
+            enabledCategoryProjects.none { it.id == currentEditingProject.id }
+        ) {
+            add(
+                ProjectOption(
+                    id = currentEditingProject.id,
+                    label = "${currentEditingProject.name}（已停用）",
+                ),
+            )
+        }
+    }
+    val selectedProject = projectOptions.firstOrNull { it.id == selectedProjectId }
+        ?: projectOptions.first()
+    val editingSubCategoryDisabled = isEditing &&
+        uiState.areSubCategoriesLoaded &&
+        recordType.subCategoryType() != null &&
+        editingDetail?.subCategoryId != null &&
+        subCategories.none { it.id == editingDetail.subCategoryId }
     // 收入/支出只允许非投资账户；若旧记录指向投资账户，需重新选择后才能保存。
     val selectedAccount = if (
         recordType == RecordType.EXPENSE || recordType == RecordType.INCOME
@@ -714,6 +777,7 @@ fun RecordEditDialog(
                                                         accountId = accountId,
                                                         amountCents = cents,
                                                         subCategoryId = subCategory.id,
+                                                        projectId = selectedProject.id,
                                                         note = note,
                                                         occurredAtEpoch = occurredAtEpoch,
                                                     ),
@@ -780,10 +844,11 @@ fun RecordEditDialog(
                                             if (type != RecordType.REFUND) {
                                                 selectedExpenseGroupId = null
                                             }
-                                            val options = subCategoriesFor(type)
-                                            if (options.isNotEmpty()) {
-                                                selectedSubCategoryId = options.first().id
-                                            }
+                                            selectedSubCategoryId = subCategoriesFor(
+                                                type,
+                                                uiState.subCategories,
+                                            ).firstOrNull()?.id
+                                            selectedProjectId = null
                                         },
                                         label = { Text(text = type.label) },
                                         enabled = !uiState.isSaving &&
@@ -1110,16 +1175,41 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = "类别",
+                                        label = "分类",
                                         selected = selectedSubCategory,
                                         options = subCategories,
-                                        optionLabel = { it.label },
-                                        onSelected = { selectedSubCategoryId = it.id },
+                                        optionLabel = { it.name },
+                                        onSelected = {
+                                            if (it.id != selectedSubCategoryId) {
+                                                selectedProjectId = null
+                                            }
+                                            selectedSubCategoryId = it.id
+                                        },
                                         enabled = !uiState.isSaving,
                                     )
 
-                                    if (!uiState.isLoading && nonInvestmentAccounts.isEmpty()) {
-                                        FieldError("暂无可选账户，请先添加账户")
+                                    DropdownField(
+                                        label = "细项（选填）",
+                                        selected = selectedProject,
+                                        options = projectOptions,
+                                        optionLabel = { it.label },
+                                        onSelected = { selectedProjectId = it.id },
+                                        enabled = selectedSubCategory != null &&
+                                            !uiState.isSaving,
+                                    )
+
+                                    when {
+                                        editingSubCategoryDisabled -> FieldError(
+                                            "原分类已停用，请重新选择",
+                                        )
+
+                                        uiState.areSubCategoriesLoaded &&
+                                            subCategories.isEmpty() -> FieldError(
+                                            "暂无可选分类，请先在“分类管理”中新增",
+                                        )
+
+                                        !uiState.isLoading && nonInvestmentAccounts.isEmpty() ->
+                                            FieldError("暂无可选账户，请先添加账户")
                                     }
                                 }
 

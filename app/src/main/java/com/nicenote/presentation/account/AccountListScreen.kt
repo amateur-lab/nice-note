@@ -13,10 +13,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -40,7 +45,6 @@ import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.TradeSide
-import com.nicenote.domain.model.subCategoryLabel
 import com.nicenote.presentation.record.RecordEditDialog
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.displayName
@@ -48,6 +52,8 @@ import com.nicenote.presentation.util.formatCents
 
 @Composable
 fun AccountListRoute(
+    onAccountClick: (String) -> Unit = {},
+    onManageCategoriesClick: () -> Unit = {},
     viewModel: AccountListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -68,6 +74,8 @@ fun AccountListRoute(
             editingGroupId = groupId
             isRecordDialogVisible = true
         },
+        onAccountClick = onAccountClick,
+        onManageCategoriesClick = onManageCategoriesClick,
     )
 
     if (isRecordDialogVisible) {
@@ -91,8 +99,12 @@ fun AccountListScreen(
         { _, _, _, _, _, _ -> },
     onCreateRecordClick: () -> Unit = {},
     onRecordItemClick: (String) -> Unit = {},
+    onAccountClick: (String) -> Unit = {},
+    onManageCategoriesClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -101,6 +113,24 @@ fun AccountListScreen(
                 actions = {
                     TextButton(onClick = onCreateRecordClick) {
                         Text(text = "记一笔")
+                    }
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "更多",
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(text = "分类管理") },
+                            onClick = {
+                                menuExpanded = false
+                                onManageCategoriesClick()
+                            },
+                        )
                     }
                 },
             )
@@ -126,6 +156,8 @@ fun AccountListScreen(
             else -> AccountList(
                 accounts = uiState.accounts,
                 recentRecords = uiState.recentRecords,
+                subCategoryNames = uiState.subCategoryNames,
+                onAccountClick = onAccountClick,
                 onRecordItemClick = onRecordItemClick,
                 modifier = Modifier.padding(innerPadding),
             )
@@ -146,6 +178,8 @@ fun AccountListScreen(
 private fun AccountList(
     accounts: List<Account>,
     recentRecords: List<RecentRecord>,
+    subCategoryNames: Map<String, String>,
+    onAccountClick: (String) -> Unit,
     onRecordItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -155,7 +189,10 @@ private fun AccountList(
         contentPadding = PaddingValues(bottom = 88.dp),
     ) {
         items(items = accounts, key = { "account-${it.id}" }) { account ->
-            AccountRow(account = account)
+            AccountRow(
+                account = account,
+                onClick = { onAccountClick(account.id) },
+            )
             HorizontalDivider()
         }
         if (recentRecords.isNotEmpty()) {
@@ -169,6 +206,7 @@ private fun AccountList(
                 items(items = group.records, key = { "record-${it.id}" }) { record ->
                     RecentRecordRow(
                         record = record,
+                        subCategoryNames = subCategoryNames,
                         onClick = { onRecordItemClick(record.id) },
                     )
                     HorizontalDivider()
@@ -179,21 +217,44 @@ private fun AccountList(
 }
 
 @Composable
-private fun AccountRow(account: Account) {
+private fun AccountRow(
+    account: Account,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = account.name,
-            style = MaterialTheme.typography.titleMedium,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = account.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (account.enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            if (!account.enabled) {
+                Text(
+                    text = "已停用",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Text(
             text = formatCents(account.balanceCents),
             style = MaterialTheme.typography.titleMedium,
+        )
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowRight,
+            contentDescription = "查看账户详情",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -201,11 +262,12 @@ private fun AccountRow(account: Account) {
 @Composable
 private fun RecentRecordRow(
     record: RecentRecord,
+    subCategoryNames: Map<String, String>,
     onClick: () -> Unit,
 ) {
     val subtitle = buildList {
         addAll(record.accountNames)
-        subCategoryLabel(record.subCategoryId)?.let { add(it) }
+        record.subCategoryId?.let { id -> subCategoryNames[id] }?.let { add(it) }
     }.joinToString(" · ")
 
     // 投资交易按分录方向呈现为买入（现金流出）/卖出（现金流入），与收支的语义保持一致。
@@ -357,6 +419,7 @@ private fun AccountListScreenPreview() {
                         accountNames = listOf("招商银行借记卡", "银行信用卡"),
                     ),
                 ),
+                subCategoryNames = mapOf("food" to "饮食"),
                 isLoading = false,
             ),
         )

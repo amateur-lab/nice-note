@@ -107,3 +107,47 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         )
     }
 }
+
+/**
+ * 3 -> 4：新增自定义分类（大类 sub_categories）与小类（projects）表，
+ * 并补种原写死的默认分类及默认小类。
+ * 迁移发布后不得修改；后续结构变更必须新增更高版本的迁移。
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `sub_categories` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `type` TEXT NOT NULL,
+                `enabled` INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_sub_category_type_enabled` " +
+                "ON `sub_categories` (`type`, `enabled`)",
+        )
+        insertDefaultSubCategories(db)
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `projects` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `sub_category_id` TEXT NOT NULL,
+                `enabled` INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`sub_category_id`) REFERENCES `sub_categories`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_project_sub_category` " +
+                "ON `projects` (`sub_category_id`)",
+        )
+        insertDefaultProjects(db)
+    }
+}

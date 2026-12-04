@@ -4,7 +4,9 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import com.nicenote.data.local.entity.LedgerEntryEntity
+import com.nicenote.data.local.model.AccountEntryRow
 import com.nicenote.data.local.model.ExportRow
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LedgerEntryDao {
@@ -47,6 +49,31 @@ interface LedgerEntryDao {
         startEpochMillis: Long?,
         endEpochMillis: Long?,
     ): List<ExportRow>
+
+    /**
+     * 单账户流水（FR-06）：联查交易组展示语义类型与备注，并带出分类名称。
+     * 按发生时间倒序；同一交易组内该账户只有一条分录。
+     */
+    @Query(
+        """
+        SELECT e.id AS entry_id,
+               e.group_id AS group_id,
+               g.semantic_type AS semantic_type,
+               e.direction AS direction,
+               e.amount_cents AS amount_cents,
+               e.balance_after_cents AS balance_after_cents,
+               e.occurred_at_epoch AS occurred_at_epoch,
+               g.note AS note,
+               g.sub_category_id AS sub_category_id,
+               sc.name AS sub_category_name
+        FROM ledger_entries e
+        INNER JOIN transfer_groups g ON g.id = e.group_id
+        LEFT JOIN sub_categories sc ON sc.id = g.sub_category_id
+        WHERE e.account_id = :accountId
+        ORDER BY e.occurred_at_epoch DESC, e.id DESC
+        """,
+    )
+    fun observeByAccount(accountId: String): Flow<List<AccountEntryRow>>
 
     @Query("SELECT COUNT(*) FROM ledger_entries")
     suspend fun count(): Int

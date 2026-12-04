@@ -7,16 +7,20 @@ import com.nicenote.domain.exception.InsufficientBalanceException
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.Counterparty
 import com.nicenote.domain.model.DebtItem
+import com.nicenote.domain.model.Project
 import com.nicenote.domain.model.RecentExpense
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.model.SubCategory
 import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.usecase.DeleteRecordUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
 import com.nicenote.domain.usecase.GetCounterpartiesUseCase
 import com.nicenote.domain.usecase.GetOpenDebtsUseCase
+import com.nicenote.domain.usecase.GetProjectsUseCase
 import com.nicenote.domain.usecase.GetRecentExpensesUseCase
 import com.nicenote.domain.usecase.GetRecordDetailUseCase
+import com.nicenote.domain.usecase.GetSubCategoriesUseCase
 import com.nicenote.domain.usecase.RecordAdjustmentUseCase
 import com.nicenote.domain.usecase.RecordCreditCardRepayUseCase
 import com.nicenote.domain.usecase.RecordDebtBorrowUseCase
@@ -46,6 +50,7 @@ data class RecordInput(
     val subCategoryId: String?,
     val note: String,
     val occurredAtEpoch: Long,
+    val projectId: String? = null,
     val targetAccountId: String? = null,
     val tradeSide: TradeSide? = null,
     val counterpartyName: String? = null,
@@ -63,6 +68,9 @@ data class RecordEditUiState(
     val counterparties: List<Counterparty> = emptyList(),
     val openDebts: List<DebtItem> = emptyList(),
     val recentExpenses: List<RecentExpense> = emptyList(),
+    val subCategories: List<SubCategory> = emptyList(),
+    val areSubCategoriesLoaded: Boolean = false,
+    val projects: List<Project> = emptyList(),
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
@@ -93,6 +101,8 @@ class RecordEditViewModel @Inject constructor(
     getCounterparties: GetCounterpartiesUseCase,
     getOpenDebts: GetOpenDebtsUseCase,
     getRecentExpenses: GetRecentExpensesUseCase,
+    getSubCategories: GetSubCategoriesUseCase,
+    getProjects: GetProjectsUseCase,
     private val getRecordDetail: GetRecordDetailUseCase,
     private val recordTransaction: RecordTransactionUseCase,
     private val recordRefund: RecordRefundUseCase,
@@ -134,6 +144,13 @@ class RecordEditViewModel @Inject constructor(
         )
     }.combine(getRecentExpenses()) { state, recentExpenses ->
         state.copy(recentExpenses = recentExpenses)
+    }.combine(getSubCategories()) { state, subCategories ->
+        state.copy(
+            subCategories = subCategories,
+            areSubCategoriesLoaded = true,
+        )
+    }.combine(getProjects()) { state, projects ->
+        state.copy(projects = projects)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -210,7 +227,14 @@ class RecordEditViewModel @Inject constructor(
                         targetAccountId = input.targetAccountId,
                         amountCents = input.amountCents,
                         subCategoryId = input.subCategoryId,
-                        projectId = detail.projectId,
+                        // 只有收入/支出在表单中维护细项；其他类型沿用原值，避免编辑时清空。
+                        projectId = if (input.semanticType == SemanticType.EXPENSE ||
+                            input.semanticType == SemanticType.INCOME
+                        ) {
+                            input.projectId
+                        } else {
+                            detail.projectId
+                        },
                         linkedGroupId = linkedGroupId,
                         note = input.note,
                         tradeSide = input.tradeSide,
@@ -316,6 +340,7 @@ class RecordEditViewModel @Inject constructor(
                             accountId = input.accountId,
                             amountCents = input.amountCents,
                             subCategoryId = input.subCategoryId,
+                            projectId = input.projectId,
                             note = input.note,
                             occurredAtEpoch = input.occurredAtEpoch,
                         )
