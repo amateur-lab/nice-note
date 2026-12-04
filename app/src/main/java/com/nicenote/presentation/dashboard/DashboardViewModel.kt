@@ -26,6 +26,14 @@ data class DashboardUiState(
     val monthlySummary: MonthlySummaryUiState = MonthlySummaryUiState(),
     val categoryExpenses: List<CategoryExpenseUiState> = emptyList(),
     val accountGroups: List<AccountGroupUiState> = emptyList(),
+    val debtSummary: DebtSummaryUiState = DebtSummaryUiState(),
+)
+
+data class DebtSummaryUiState(
+    val receivableCents: Long = 0,
+    val payableCents: Long = 0,
+    val receivableCount: Int = 0,
+    val payableCount: Int = 0,
 )
 
 data class MonthlySummaryUiState(
@@ -77,14 +85,14 @@ class DashboardViewModel @Inject constructor(
 }
 
 private fun DashboardData.toUiState(): DashboardUiState {
-    // 总资产 = 借记卡 + 现金 + 投资账户现金；总负债 = 信用卡当前欠款。
-    // 借入债务尚未建模，待对应切片接入后扩展。
+    // 总资产 = 借记卡 + 现金 + 投资账户现金（应收款不计入，technical-design.md §6）。
+    // 总负债 = 信用卡当前欠款 + 未结清借入债务（应还款）。
     val totalAssetsCents = accounts
         .filter { it.type != AccountType.CREDIT }
         .sumOf { it.balanceCents }
     val totalLiabilitiesCents = accounts
         .filter { it.type == AccountType.CREDIT }
-        .sumOf { it.balanceCents }
+        .sumOf { it.balanceCents } + debtSummary.payableCents
 
     val investmentFlowsByAccount = investmentFlows.associate { flow ->
         flow.accountId to InvestmentFlowUiState(
@@ -144,5 +152,11 @@ private fun DashboardData.toUiState(): DashboardUiState {
         ),
         categoryExpenses = categoryItems,
         accountGroups = groups,
+        debtSummary = DebtSummaryUiState(
+            receivableCents = debtSummary.receivableCents,
+            payableCents = debtSummary.payableCents,
+            receivableCount = debtSummary.receivableCount,
+            payableCount = debtSummary.payableCount,
+        ),
     )
 }

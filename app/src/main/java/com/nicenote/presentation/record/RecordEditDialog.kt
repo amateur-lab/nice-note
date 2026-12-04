@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,11 +19,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -37,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +55,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.DebtDirection
+import com.nicenote.domain.model.DebtItem
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.SubCategoryOption
 import com.nicenote.domain.model.TradeSide
@@ -71,11 +79,21 @@ private const val TIME_PICKER_TIME = 2
 private enum class RecordType(val semanticType: SemanticType, val label: String) {
     EXPENSE(SemanticType.EXPENSE, "支出"),
     INCOME(SemanticType.INCOME, "收入"),
-    CREDIT_CARD_REPAY(SemanticType.CREDIT_CARD_REPAY, "信用卡还款"),
     TRANSFER(SemanticType.TRANSFER, "转账"),
+    DEBT_LEND(SemanticType.DEBT_LEND, "借出"),
+    DEBT_BORROW(SemanticType.DEBT_BORROW, "借入"),
+    DEBT_RECEIVE(SemanticType.DEBT_RECEIVE, "收款"),
+    DEBT_REPAY(SemanticType.DEBT_REPAY, "还款"),
+    CREDIT_CARD_REPAY(SemanticType.CREDIT_CARD_REPAY, "信用卡还款"),
     INVEST_TRANSFER(SemanticType.INVEST_TRANSFER, "投资划转"),
     INVEST_TRADE(SemanticType.INVEST_TRADE, "投资交易"),
 }
+
+private val RecordType.isDebtIssue: Boolean
+    get() = this == RecordType.DEBT_LEND || this == RecordType.DEBT_BORROW
+
+private val RecordType.isDebtSettlement: Boolean
+    get() = this == RecordType.DEBT_RECEIVE || this == RecordType.DEBT_REPAY
 
 private fun subCategoriesFor(type: RecordType): List<SubCategoryOption> = when (type) {
     RecordType.EXPENSE -> expenseSubCategories
@@ -89,7 +107,18 @@ private fun SemanticType.toRecordType(): RecordType = when (this) {
     SemanticType.TRANSFER -> RecordType.TRANSFER
     SemanticType.INVEST_TRANSFER -> RecordType.INVEST_TRANSFER
     SemanticType.INVEST_TRADE -> RecordType.INVEST_TRADE
+    SemanticType.DEBT_LEND -> RecordType.DEBT_LEND
+    SemanticType.DEBT_BORROW -> RecordType.DEBT_BORROW
+    SemanticType.DEBT_RECEIVE -> RecordType.DEBT_RECEIVE
+    SemanticType.DEBT_REPAY -> RecordType.DEBT_REPAY
     else -> RecordType.EXPENSE
+}
+
+private fun DebtItem.dropdownLabel(): String {
+    val due = dueDateEpoch?.let { " · ${TimeUtils.formatDateForDisplay(it)}" }.orEmpty()
+    if (remainingCents == 0L) return "$counterpartyName · 已结清$due"
+    val kind = if (direction == DebtDirection.LEND) "应收" else "应还"
+    return "$counterpartyName · $kind ${formatCents(remainingCents)}$due"
 }
 
 /**
@@ -117,6 +146,10 @@ fun RecordEditDialog(
     }
     var note by rememberSaveable { mutableStateOf("") }
     var tradeSideName by rememberSaveable { mutableStateOf(TradeSide.BUY.name) }
+    var counterpartyName by rememberSaveable { mutableStateOf("") }
+    var dueDateEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedDebtIssueGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDueDatePicker by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     // 新增时默认当前时间；编辑时由记录预填覆盖
     var occurredAtEpoch by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
@@ -156,7 +189,11 @@ fun RecordEditDialog(
 
         val sourceOptions = when (recordType) {
             RecordType.CREDIT_CARD_REPAY,
-            RecordType.INVEST_TRANSFER -> cashAccounts
+            RecordType.INVEST_TRANSFER,
+            RecordType.DEBT_LEND,
+            RecordType.DEBT_BORROW,
+            RecordType.DEBT_RECEIVE,
+            RecordType.DEBT_REPAY -> cashAccounts
 
             RecordType.TRANSFER -> nonCredit
             RecordType.INVEST_TRADE -> investmentAccounts
@@ -170,11 +207,18 @@ fun RecordEditDialog(
             RecordType.CREDIT_CARD_REPAY -> creditCards
             RecordType.TRANSFER -> nonCredit
             RecordType.INVEST_TRANSFER -> investmentAccounts
-            RecordType.INVEST_TRADE -> emptyList<Account>()
-            RecordType.EXPENSE, RecordType.INCOME -> emptyList<Account>()
+            RecordType.INVEST_TRADE,
+            RecordType.EXPENSE,
+            RecordType.INCOME,
+            RecordType.DEBT_LEND,
+            RecordType.DEBT_BORROW,
+            RecordType.DEBT_RECEIVE,
+            RecordType.DEBT_REPAY -> emptyList<Account>()
         }
         if (targetOptions.isEmpty()) {
-            if (recordType == RecordType.EXPENSE || recordType == RecordType.INCOME) {
+            if (recordType == RecordType.EXPENSE || recordType == RecordType.INCOME ||
+                recordType.isDebtIssue || recordType.isDebtSettlement
+            ) {
                 selectedTargetAccountId = null
             }
         } else if (selectedTargetAccountId == null ||
@@ -204,6 +248,13 @@ fun RecordEditDialog(
             ?: expenseSubCategories.first().id
         note = detail.note
         tradeSideName = (detail.tradeSide ?: TradeSide.BUY).name
+        counterpartyName = detail.counterpartyName.orEmpty()
+        dueDateEpoch = detail.dueDateEpoch
+        selectedDebtIssueGroupId = if (type.isDebtSettlement) {
+            detail.linkedGroupId
+        } else {
+            null
+        }
     }
 
     val dismissIfIdle: () -> Unit = {
@@ -218,6 +269,10 @@ fun RecordEditDialog(
     val isInvestTransfer = recordType == RecordType.INVEST_TRANSFER
     val isTrade = recordType == RecordType.INVEST_TRADE
     val isTransferLike = isTransfer || isInvestTransfer
+    val isDebtIssueType = recordType.isDebtIssue
+    val isDebtSettlementType = recordType.isDebtSettlement
+    val isDebtOut = recordType == RecordType.DEBT_LEND ||
+        recordType == RecordType.DEBT_REPAY
 
     val accounts = uiState.accounts
     val nonCreditAccounts = accounts.filter { it.type != AccountType.CREDIT }
@@ -225,12 +280,19 @@ fun RecordEditDialog(
     val payerAccounts = accounts.filter {
         it.type == AccountType.BANK_DEBIT || it.type == AccountType.CASH
     }
+    // 借贷只允许借记卡/现金；信用卡严禁参与（用户确认规则）。
+    val debtAccounts = payerAccounts
     val creditCards = accounts.filter { it.type == AccountType.CREDIT }
     val investmentAccounts = accounts.filter { it.type == AccountType.INVESTMENT }
 
     val sourceAccounts = when (recordType) {
         RecordType.CREDIT_CARD_REPAY,
         RecordType.INVEST_TRANSFER -> payerAccounts
+
+        RecordType.DEBT_LEND,
+        RecordType.DEBT_BORROW,
+        RecordType.DEBT_RECEIVE,
+        RecordType.DEBT_REPAY -> debtAccounts
 
         RecordType.TRANSFER -> nonCreditAccounts
         RecordType.INVEST_TRADE -> investmentAccounts
@@ -242,6 +304,51 @@ fun RecordEditDialog(
         RecordType.INVEST_TRANSFER -> investmentAccounts
         else -> emptyList<Account>()
     }
+
+    val debtDirection = when (recordType) {
+        RecordType.DEBT_RECEIVE -> DebtDirection.LEND
+        RecordType.DEBT_REPAY -> DebtDirection.BORROW
+        else -> null
+    }
+    val editingLinkedDebt = editingDetail?.linkedDebt
+    // 编辑收款/还款时，当前债务的 settledCents 已包含本笔旧冲减；
+    // 展示“修改后可用余额”时先把它加回来，避免下拉显示误导性的剩余金额。
+    val currentDebtForDisplay = if (isEditing && isDebtSettlementType &&
+        editingLinkedDebt != null
+    ) {
+        val returnedAmount = editingDetail?.amountCents ?: 0L
+        editingLinkedDebt.copy(
+            settledCents = (editingLinkedDebt.settledCents - returnedAmount)
+                .coerceAtLeast(0L),
+        )
+    } else {
+        editingLinkedDebt
+    }
+    val debtOptions = if (debtDirection == null) {
+        emptyList()
+    } else {
+        val openDebts = uiState.openDebts.filter { it.direction == debtDirection }
+        val currentDebt = currentDebtForDisplay?.takeIf { it.direction == debtDirection }
+        if (isEditing && currentDebt != null) {
+            if (openDebts.any { it.issueGroupId == currentDebt.issueGroupId }) {
+                openDebts.map {
+                    if (it.issueGroupId == currentDebt.issueGroupId) currentDebt else it
+                }
+            } else {
+                // 编辑已结清记录的最后一笔冲减时，关联债务不在 OPEN 列表，需补回。
+                openDebts + currentDebt
+            }
+        } else {
+            openDebts
+        }
+    }
+    val selectedDebt = debtOptions.firstOrNull {
+        it.issueGroupId == selectedDebtIssueGroupId
+    }
+    // 已有后续收款/还款的借出/借入：金额与类型锁定，只允许改往来对象/到期日/备注。
+    val issueAmountLocked = isEditing && isDebtIssueType &&
+        (editingDetail?.linkedDebt?.settledCents ?: 0L) > 0L
+    val deleteBlockedBySettlement = issueAmountLocked
 
     // 用户把转出账户改成当前转入账户时，自动换一个转入账户，避免表单停在无效状态。
     LaunchedEffect(recordType, selectedAccountId, selectedTargetAccountId) {
@@ -284,7 +391,8 @@ fun RecordEditDialog(
 
     // 编辑时当前余额已包含旧交易影响，界面限流会误判；交由事务回滚后校验。
     val enforceLimits = !isEditing
-    val sourceBalanceInsufficient = enforceLimits && (isRepay || isTransferLike) &&
+    val sourceBalanceInsufficient = enforceLimits &&
+        (isRepay || isTransferLike || isDebtOut) &&
         amountCents != null && amountCents > 0 && selectedAccount != null &&
         amountCents > selectedAccount.balanceCents
     val cardDebtInsufficient = enforceLimits && isRepay &&
@@ -293,23 +401,29 @@ fun RecordEditDialog(
     val buyCashInsufficient = enforceLimits && isTrade && tradeSide == TradeSide.BUY &&
         amountCents != null && amountCents > 0 && selectedAccount != null &&
         amountCents > selectedAccount.balanceCents
+    // 债务下拉中的当前债务已按“先回滚本笔旧冲减”调整，因此编辑时也可直接校验剩余额度。
+    val debtRemainingInsufficient = isDebtSettlementType &&
+        selectedDebt != null && amountCents != null && amountCents > 0 &&
+        amountCents > selectedDebt.remainingCents
     val sameAccount = isTransferLike && selectedAccountId != null &&
         selectedAccountId == selectedTargetAccountId
 
     val amountSupportText = when {
+        issueAmountLocked -> "该借款已有收款/还款记录，金额不可修改"
         amountInvalid -> "请输入大于 0 且最多两位小数的金额"
-        sourceBalanceInsufficient -> if (isRepay) {
-            "金额不能超过付款账户余额"
-        } else {
-            "金额不能超过转出账户余额"
+        sourceBalanceInsufficient -> when {
+            isDebtOut -> "金额不能超过出款账户余额"
+            isRepay -> "金额不能超过付款账户余额"
+            else -> "金额不能超过转出账户余额"
         }
 
         cardDebtInsufficient -> "金额不能超过信用卡当前欠款"
         buyCashInsufficient -> "买入金额不能超过投资账户现金余额"
+        debtRemainingInsufficient -> "金额不能超过债务未结清余额"
         sameAccount -> "转出账户与转入账户不能相同"
         else -> null
     }
-    val amountHasError = amountSupportText != null
+    val amountHasError = !issueAmountLocked && amountSupportText != null
 
     val canSave = formReady && !uiState.isSaving && when (recordType) {
         RecordType.EXPENSE, RecordType.INCOME -> amountCents != null && amountCents > 0 &&
@@ -335,6 +449,17 @@ fun RecordEditDialog(
 
         RecordType.INVEST_TRADE -> selectedAccount?.type == AccountType.INVESTMENT &&
             amountCents != null && amountCents > 0 && !amountHasError
+
+        RecordType.DEBT_LEND, RecordType.DEBT_BORROW ->
+            amountCents != null && amountCents > 0 &&
+                selectedAccount != null && sourceIsPayer &&
+                counterpartyName.isNotBlank() && dueDateEpoch != null &&
+                !amountHasError
+
+        RecordType.DEBT_RECEIVE, RecordType.DEBT_REPAY ->
+            amountCents != null && amountCents > 0 &&
+                selectedAccount != null && sourceIsPayer &&
+                selectedDebt != null && !amountHasError
     }
 
     val errorMessage = uiState.errorMessage
@@ -390,6 +515,53 @@ fun RecordEditDialog(
                                                         note = note,
                                                         occurredAtEpoch = occurredAtEpoch,
                                                         tradeSide = tradeSide,
+                                                    ),
+                                                )
+                                            }
+                                        }
+
+                                        RecordType.DEBT_LEND,
+                                        RecordType.DEBT_BORROW -> {
+                                            val cents = amountCents
+                                            val dueDate = dueDateEpoch
+                                            if (cents != null && cents > 0 &&
+                                                counterpartyName.isNotBlank() &&
+                                                dueDate != null
+                                            ) {
+                                                viewModel.save(
+                                                    RecordInput(
+                                                        semanticType = recordType.semanticType,
+                                                        accountId = accountId,
+                                                        amountCents = cents,
+                                                        subCategoryId = null,
+                                                        note = note,
+                                                        occurredAtEpoch = occurredAtEpoch,
+                                                        counterpartyName =
+                                                            counterpartyName.trim(),
+                                                        dueDateEpoch = dueDate,
+                                                    ),
+                                                )
+                                            }
+                                        }
+
+                                        RecordType.DEBT_RECEIVE,
+                                        RecordType.DEBT_REPAY -> {
+                                            val cents = amountCents
+                                            val debtIssueGroupId =
+                                                selectedDebtIssueGroupId
+                                            if (cents != null && cents > 0 &&
+                                                debtIssueGroupId != null
+                                            ) {
+                                                viewModel.save(
+                                                    RecordInput(
+                                                        semanticType = recordType.semanticType,
+                                                        accountId = accountId,
+                                                        amountCents = cents,
+                                                        subCategoryId = null,
+                                                        note = note,
+                                                        occurredAtEpoch = occurredAtEpoch,
+                                                        debtIssueGroupId =
+                                                            debtIssueGroupId,
                                                     ),
                                                 )
                                             }
@@ -483,13 +655,21 @@ fun RecordEditDialog(
                                         selected = recordType == type,
                                         onClick = {
                                             recordType = type
+                                            if (!type.isDebtIssue) {
+                                                counterpartyName = ""
+                                                dueDateEpoch = null
+                                            }
+                                            if (!type.isDebtSettlement) {
+                                                selectedDebtIssueGroupId = null
+                                            }
                                             val options = subCategoriesFor(type)
                                             if (options.isNotEmpty()) {
                                                 selectedSubCategoryId = options.first().id
                                             }
                                         },
                                         label = { Text(text = type.label) },
-                                        enabled = !uiState.isSaving,
+                                        enabled = !uiState.isSaving &&
+                                            (!issueAmountLocked || recordType == type),
                                     )
                                 }
                             }
@@ -499,6 +679,7 @@ fun RecordEditDialog(
                                 onValueChange = { amountText = it },
                                 label = { Text(text = "金额（元）") },
                                 singleLine = true,
+                                enabled = !uiState.isSaving && !issueAmountLocked,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Decimal,
                                 ),
@@ -542,6 +723,110 @@ fun RecordEditDialog(
                             }
 
                             when (recordType) {
+                                RecordType.DEBT_LEND, RecordType.DEBT_BORROW -> {
+                                    DropdownField(
+                                        label = if (recordType == RecordType.DEBT_LEND) {
+                                            "出款账户"
+                                        } else {
+                                            "收款账户"
+                                        },
+                                        selected = sourceAccounts.firstOrNull {
+                                            it.id == selectedAccountId
+                                        },
+                                        options = sourceAccounts,
+                                        optionLabel = { it.name },
+                                        onSelected = { selectedAccountId = it.id },
+                                        enabled = sourceAccounts.isNotEmpty() &&
+                                            !uiState.isSaving,
+                                    )
+
+                                    CounterpartyField(
+                                        value = counterpartyName,
+                                        options = uiState.counterparties
+                                            .map { it.name }
+                                            .distinct(),
+                                        onValueChange = { counterpartyName = it },
+                                        enabled = !uiState.isSaving,
+                                    )
+
+                                    OutlinedButton(
+                                        onClick = { showDueDatePicker = true },
+                                        enabled = !uiState.isSaving,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(
+                                            horizontal = 16.dp,
+                                            vertical = 12.dp,
+                                        ),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalAlignment = Alignment.Start,
+                                        ) {
+                                            Text(
+                                                text = "约定还款日",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme
+                                                    .onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = dueDateEpoch?.let {
+                                                    TimeUtils.formatDateForDisplay(it)
+                                                } ?: "请选择",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                            )
+                                        }
+                                    }
+
+                                    if (!uiState.isLoading && sourceAccounts.isEmpty()) {
+                                        FieldError("需要至少一个借记卡/现金账户")
+                                    }
+                                }
+
+                                RecordType.DEBT_RECEIVE, RecordType.DEBT_REPAY -> {
+                                    DropdownField(
+                                        label = if (recordType == RecordType.DEBT_RECEIVE) {
+                                            "收款账户"
+                                        } else {
+                                            "付款账户"
+                                        },
+                                        selected = sourceAccounts.firstOrNull {
+                                            it.id == selectedAccountId
+                                        },
+                                        options = sourceAccounts,
+                                        optionLabel = { it.name },
+                                        onSelected = { selectedAccountId = it.id },
+                                        enabled = sourceAccounts.isNotEmpty() &&
+                                            !uiState.isSaving,
+                                    )
+
+                                    DropdownField(
+                                        label = "关联债务",
+                                        selected = selectedDebt,
+                                        options = debtOptions,
+                                        optionLabel = { it.dropdownLabel() },
+                                        onSelected = {
+                                            selectedDebtIssueGroupId = it.issueGroupId
+                                        },
+                                        enabled = debtOptions.isNotEmpty() &&
+                                            !uiState.isSaving,
+                                    )
+
+                                    if (!uiState.isLoading) {
+                                        when {
+                                            sourceAccounts.isEmpty() ->
+                                                FieldError("需要至少一个借记卡/现金账户")
+
+                                            debtOptions.isEmpty() -> FieldError(
+                                                if (recordType == RecordType.DEBT_RECEIVE) {
+                                                    "当前没有未结清的应收款"
+                                                } else {
+                                                    "当前没有未结清的应还款"
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
                                 RecordType.CREDIT_CARD_REPAY -> {
                                     DropdownField(
                                         label = "付款账户",
@@ -726,30 +1011,53 @@ fun RecordEditDialog(
         else -> Unit
     }
 
+    if (showDueDatePicker) {
+        RecordDatePickerDialog(
+            initialEpochMillis = dueDateEpoch ?: occurredAtEpoch,
+            onDismiss = { showDueDatePicker = false },
+            onConfirm = { date ->
+                dueDateEpoch = TimeUtils.dateToEpochMillis(date)
+                showDueDatePicker = false
+            },
+        )
+    }
+
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text(text = "删除记录") },
             text = {
-                Text(text = "删除后将回滚该笔交易对账户余额的影响，且不可恢复。")
+                Text(
+                    text = if (deleteBlockedBySettlement) {
+                        "该借款已有收款/还款记录，请先删除相关收款/还款记录后再删除本笔借款。"
+                    } else {
+                        "删除后将回滚该笔交易对账户余额的影响，且不可恢复。"
+                    },
+                )
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        viewModel.delete()
-                    },
-                    enabled = !uiState.isSaving,
-                ) {
-                    Text(
-                        text = "删除",
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                if (deleteBlockedBySettlement) {
+                    TextButton(onClick = { showDeleteConfirm = false }) {
+                        Text(text = "知道了")
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            showDeleteConfirm = false
+                            viewModel.delete()
+                        },
+                        enabled = !uiState.isSaving,
+                    ) {
+                        Text(
+                            text = "删除",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text(text = "取消")
+                    Text(text = if (deleteBlockedBySettlement) "关闭" else "取消")
                 }
             },
         )
@@ -763,6 +1071,64 @@ private fun FieldError(text: String) {
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+/**
+ * 往来对象输入框：可直接输入新名字（事务内自动创建），也可从已有对象中选择。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CounterpartyField(
+    value: String,
+    options: List<String>,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val filtered = if (value.isBlank()) {
+        options
+    } else {
+        options.filter { it.contains(value.trim(), ignoreCase = true) }
+    }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded && enabled,
+        onExpandedChange = { if (enabled) expanded = it },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                onValueChange(it)
+                expanded = true
+            },
+            label = { Text(text = "往来对象") },
+            singleLine = true,
+            enabled = enabled,
+            supportingText = { Text(text = "输入新名字将自动创建往来对象") },
+            trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+            },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryEditable)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded && filtered.isNotEmpty(),
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = 200.dp),
+        ) {
+            filtered.forEach { name ->
+                DropdownMenuItem(
+                    text = { Text(text = name) },
+                    onClick = {
+                        onValueChange(name)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

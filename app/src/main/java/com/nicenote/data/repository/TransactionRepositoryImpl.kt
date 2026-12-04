@@ -1,8 +1,13 @@
 package com.nicenote.data.repository
 
+import com.nicenote.data.local.dao.CounterpartyDao
+import com.nicenote.data.local.dao.DebtDao
 import com.nicenote.data.local.dao.LedgerEntryDao
 import com.nicenote.data.local.dao.TransferGroupDao
+import com.nicenote.data.local.entity.toDomain
+import com.nicenote.data.local.entity.toItem
 import com.nicenote.data.transaction.TransactionManager
+import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.RecentRecord
@@ -19,21 +24,25 @@ class TransactionRepositoryImpl @Inject constructor(
     private val transactionManager: TransactionManager,
     private val transferGroupDao: TransferGroupDao,
     private val ledgerEntryDao: LedgerEntryDao,
+    private val counterpartyDao: CounterpartyDao,
+    private val debtDao: DebtDao,
 ) : TransactionRepository {
 
     override suspend fun recordGroup(
         group: TransferGroup,
         entries: List<LedgerEntryDraft>,
+        debtInput: DebtInput?,
     ) {
-        transactionManager.recordGroup(group, entries)
+        transactionManager.recordGroup(group, entries, debtInput)
     }
 
     override suspend fun updateGroup(
         oldGroupId: String,
         newGroup: TransferGroup,
         entries: List<LedgerEntryDraft>,
+        debtInput: DebtInput?,
     ) {
-        transactionManager.updateGroup(oldGroupId, newGroup, entries)
+        transactionManager.updateGroup(oldGroupId, newGroup, entries, debtInput)
     }
 
     override suspend fun deleteGroup(groupId: String) {
@@ -58,12 +67,13 @@ class TransactionRepositoryImpl @Inject constructor(
                 from.accountId to to.accountId
             }
 
-            SemanticType.EXPENSE, SemanticType.INCOME -> {
-                val entry = entries.firstOrNull() ?: return null
-                entry.accountId to null
-            }
-
-            SemanticType.INVEST_TRADE -> {
+            SemanticType.EXPENSE,
+            SemanticType.INCOME,
+            SemanticType.INVEST_TRADE,
+            SemanticType.DEBT_LEND,
+            SemanticType.DEBT_BORROW,
+            SemanticType.DEBT_RECEIVE,
+            SemanticType.DEBT_REPAY -> {
                 val entry = entries.singleOrNull() ?: return null
                 entry.accountId to null
             }
@@ -81,6 +91,24 @@ class TransactionRepositoryImpl @Inject constructor(
             null
         }
 
+        val debtEntity = when (group.semanticType) {
+            SemanticType.DEBT_LEND,
+            SemanticType.DEBT_BORROW -> debtDao.getByIssueGroupId(group.id)
+
+            SemanticType.DEBT_RECEIVE,
+            SemanticType.DEBT_REPAY -> group.linkedGroupId?.let {
+                debtDao.getByIssueGroupId(it)
+            }
+
+            else -> null
+        }
+        val counterparty = debtEntity?.let { counterpartyDao.getById(it.counterpartyId) }
+        val linkedDebt = if (debtEntity != null && counterparty != null) {
+            debtEntity.toItem(counterparty.name)
+        } else {
+            null
+        }
+
         return RecordDetail(
             groupId = group.id,
             timestampText = group.timestampText,
@@ -94,6 +122,10 @@ class TransactionRepositoryImpl @Inject constructor(
             accountId = accountId,
             targetAccountId = targetAccountId,
             tradeSide = tradeSide,
+            counterpartyId = counterparty?.id,
+            counterpartyName = counterparty?.name,
+            dueDateEpoch = debtEntity?.dueDateEpoch,
+            linkedDebt = linkedDebt,
         )
     }
 

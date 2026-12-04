@@ -57,3 +57,53 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+/**
+ * 2 -> 3：新增往来对象与债务表（technical-design.md §2.4 / §3.2）。
+ * 收款/还款通过 transfer_groups.linked_group_id 关联 debts.issue_group_id，不改现有表。
+ * 迁移发布后不得修改；后续结构变更必须新增更高版本的迁移。
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `counterparties` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `note` TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_counterparty_name` ON `counterparties` (`name`)",
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `debts` (
+                `id` TEXT NOT NULL,
+                `counterparty_id` TEXT NOT NULL,
+                `direction` TEXT NOT NULL,
+                `principal_cents` INTEGER NOT NULL,
+                `settled_cents` INTEGER NOT NULL DEFAULT 0,
+                `due_date_epoch` INTEGER,
+                `issue_group_id` TEXT NOT NULL,
+                `status` TEXT NOT NULL,
+                `note` TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`counterparty_id`) REFERENCES `counterparties`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_debt_counterparty` ON `debts` (`counterparty_id`)",
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `idx_debt_issue_group` ON `debts` (`issue_group_id`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_debt_status_due` ON `debts` " +
+                "(`status`, `due_date_epoch`)",
+        )
+    }
+}

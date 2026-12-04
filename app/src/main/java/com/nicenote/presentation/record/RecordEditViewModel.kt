@@ -5,13 +5,21 @@ import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.exception.CreditLimitExceededException
 import com.nicenote.domain.exception.InsufficientBalanceException
 import com.nicenote.domain.model.Account
+import com.nicenote.domain.model.Counterparty
+import com.nicenote.domain.model.DebtItem
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.usecase.DeleteRecordUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
+import com.nicenote.domain.usecase.GetCounterpartiesUseCase
+import com.nicenote.domain.usecase.GetOpenDebtsUseCase
 import com.nicenote.domain.usecase.GetRecordDetailUseCase
 import com.nicenote.domain.usecase.RecordCreditCardRepayUseCase
+import com.nicenote.domain.usecase.RecordDebtBorrowUseCase
+import com.nicenote.domain.usecase.RecordDebtLendUseCase
+import com.nicenote.domain.usecase.RecordDebtReceiveUseCase
+import com.nicenote.domain.usecase.RecordDebtRepayUseCase
 import com.nicenote.domain.usecase.RecordInvestmentTradeUseCase
 import com.nicenote.domain.usecase.RecordInvestTransferUseCase
 import com.nicenote.domain.usecase.RecordTransactionUseCase
@@ -37,10 +45,16 @@ data class RecordInput(
     val occurredAtEpoch: Long,
     val targetAccountId: String? = null,
     val tradeSide: TradeSide? = null,
+    val counterpartyName: String? = null,
+    val dueDateEpoch: Long? = null,
+    /** 收款/还款关联债务的 issue_group_id；借出/借入为 null。 */
+    val debtIssueGroupId: String? = null,
 )
 
 data class RecordEditUiState(
     val accounts: List<Account> = emptyList(),
+    val counterparties: List<Counterparty> = emptyList(),
+    val openDebts: List<DebtItem> = emptyList(),
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
@@ -68,12 +82,18 @@ private sealed interface RecordDetailState {
 @HiltViewModel
 class RecordEditViewModel @Inject constructor(
     getAccounts: GetAccountsUseCase,
+    getCounterparties: GetCounterpartiesUseCase,
+    getOpenDebts: GetOpenDebtsUseCase,
     private val getRecordDetail: GetRecordDetailUseCase,
     private val recordTransaction: RecordTransactionUseCase,
     private val recordCreditCardRepay: RecordCreditCardRepayUseCase,
     private val recordTransfer: RecordTransferUseCase,
     private val recordInvestTransfer: RecordInvestTransferUseCase,
     private val recordInvestmentTrade: RecordInvestmentTradeUseCase,
+    private val recordDebtLend: RecordDebtLendUseCase,
+    private val recordDebtBorrow: RecordDebtBorrowUseCase,
+    private val recordDebtReceive: RecordDebtReceiveUseCase,
+    private val recordDebtRepay: RecordDebtRepayUseCase,
     private val updateRecord: UpdateRecordUseCase,
     private val deleteRecord: DeleteRecordUseCase,
 ) : ViewModel() {
@@ -84,11 +104,15 @@ class RecordEditViewModel @Inject constructor(
 
     val uiState: StateFlow<RecordEditUiState> = combine(
         getAccounts(),
+        getCounterparties(),
+        getOpenDebts(),
         actionState,
         detailState,
-    ) { accounts, action, detail ->
+    ) { accounts, counterparties, openDebts, action, detail ->
         RecordEditUiState(
             accounts = accounts.filter { it.enabled },
+            counterparties = counterparties,
+            openDebts = openDebts,
             isLoading = false,
             isSaving = action.isSaving,
             errorMessage = action.errorMessage,
@@ -150,6 +174,19 @@ class RecordEditViewModel @Inject constructor(
                 if (editingId != null) {
                     val detail = (detailState.value as? RecordDetailState.Loaded)?.detail
                         ?: throw IllegalStateException("记录尚未加载")
+                    val linkedGroupId = when (input.semanticType) {
+                        SemanticType.DEBT_RECEIVE,
+                        SemanticType.DEBT_REPAY -> requireNotNull(input.debtIssueGroupId) {
+                            "请选择要冲减的债务"
+                        }
+
+                        // 切换类型时不沿用旧记录的关联组，避免把债务关联带到支出等类型上。
+                        else -> if (input.semanticType == detail.semanticType) {
+                            detail.linkedGroupId
+                        } else {
+                            null
+                        }
+                    }
                     updateRecord(
                         groupId = editingId,
                         occurredAtEpoch = input.occurredAtEpoch,
@@ -159,9 +196,11 @@ class RecordEditViewModel @Inject constructor(
                         amountCents = input.amountCents,
                         subCategoryId = input.subCategoryId,
                         projectId = detail.projectId,
-                        linkedGroupId = detail.linkedGroupId,
+                        linkedGroupId = linkedGroupId,
                         note = input.note,
                         tradeSide = input.tradeSide,
+                        counterpartyName = input.counterpartyName,
+                        dueDateEpoch = input.dueDateEpoch,
                     )
                 } else {
                     when (input.semanticType) {
@@ -198,6 +237,52 @@ class RecordEditViewModel @Inject constructor(
                         SemanticType.INVEST_TRADE -> recordInvestmentTrade(
                             accountId = input.accountId,
                             side = requireNotNull(input.tradeSide) { "请选择买卖方向" },
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.DEBT_LEND -> recordDebtLend(
+                            accountId = input.accountId,
+                            counterpartyName = requireNotNull(input.counterpartyName) {
+                                "请输入往来对象"
+                            },
+                            dueDateEpoch = requireNotNull(input.dueDateEpoch) {
+                                "请选择约定还款日"
+                            },
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.DEBT_BORROW -> recordDebtBorrow(
+                            accountId = input.accountId,
+                            counterpartyName = requireNotNull(input.counterpartyName) {
+                                "请输入往来对象"
+                            },
+                            dueDateEpoch = requireNotNull(input.dueDateEpoch) {
+                                "请选择约定还款日"
+                            },
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.DEBT_RECEIVE -> recordDebtReceive(
+                            accountId = input.accountId,
+                            debtIssueGroupId = requireNotNull(input.debtIssueGroupId) {
+                                "请选择要冲减的债务"
+                            },
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.DEBT_REPAY -> recordDebtRepay(
+                            accountId = input.accountId,
+                            debtIssueGroupId = requireNotNull(input.debtIssueGroupId) {
+                                "请选择要冲减的债务"
+                            },
                             amountCents = input.amountCents,
                             note = input.note,
                             occurredAtEpoch = input.occurredAtEpoch,
@@ -256,6 +341,10 @@ class RecordEditViewModel @Inject constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: IllegalArgumentException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = e.message ?: "删除失败，请重试")
+                }
             } catch (_: Exception) {
                 actionState.update {
                     it.copy(isSaving = false, errorMessage = "删除失败，请重试")

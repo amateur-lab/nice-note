@@ -3,6 +3,8 @@ package com.nicenote.data.local
 import androidx.room.TypeConverter
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
+import com.nicenote.domain.model.DebtDirection
+import com.nicenote.domain.model.DebtStatus
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.SemanticType
 
@@ -34,4 +36,16 @@ class Converters {
 
     @TypeConverter
     fun toEntryDirection(value: String): EntryDirection = EntryDirection.valueOf(value)
+
+    @TypeConverter
+    fun fromDebtDirection(direction: DebtDirection): String = direction.name
+
+    @TypeConverter
+    fun toDebtDirection(value: String): DebtDirection = DebtDirection.valueOf(value)
+
+    @TypeConverter
+    fun fromDebtStatus(status: DebtStatus): String = status.name
+
+    @TypeConverter
+    fun toDebtStatus(value: String): DebtStatus = DebtStatus.valueOf(value)
 }

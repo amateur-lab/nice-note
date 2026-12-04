@@ -1,6 +1,7 @@
 package com.nicenote.domain.usecase
 
 import com.nicenote.domain.model.Category
+import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.RecentRecord
@@ -155,6 +156,7 @@ class RecordInvestmentUseCasesTest {
         override suspend fun recordGroup(
             group: TransferGroup,
             entries: List<LedgerEntryDraft>,
+            debtInput: DebtInput?,
         ) {
             recordedGroup = group
             recordedEntries = entries
@@ -164,6 +166,7 @@ class RecordInvestmentUseCasesTest {
             oldGroupId: String,
             newGroup: TransferGroup,
             entries: List<LedgerEntryDraft>,
+            debtInput: DebtInput?,
         ) {
             updatedEntries = entries
         }

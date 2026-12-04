@@ -93,6 +93,9 @@ private fun DashboardContent(
         item(key = "asset-summary") {
             AssetSummaryCard(uiState = uiState)
         }
+        item(key = "debt-summary") {
+            DebtSummaryCards(debtSummary = uiState.debtSummary)
+        }
         item(key = "monthly-summary") {
             MonthlySummaryCard(uiState = uiState)
         }
@@ -155,6 +158,71 @@ private fun AssetSummaryCard(uiState: DashboardUiState) {
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+    }
+}
+
+/**
+ * 债务汇总卡片（FR-06）：应收款（别人欠我）与应还款（我欠别人）。
+ * 金额为未结清余额合计，只统计 OPEN 债务。
+ */
+@Composable
+private fun DebtSummaryCards(debtSummary: DebtSummaryUiState) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        DebtCard(
+            title = "应收款",
+            subtitle = "别人欠我",
+            amountCents = debtSummary.receivableCents,
+            count = debtSummary.receivableCount,
+            amountColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        DebtCard(
+            title = "应还款",
+            subtitle = "我欠别人",
+            amountCents = debtSummary.payableCents,
+            count = debtSummary.payableCount,
+            amountColor = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DebtCard(
+    title: String,
+    subtitle: String,
+    amountCents: Long,
+    count: Int,
+    amountColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Card(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = formatCents(amountCents),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = amountColor,
+            )
+            Text(
+                text = "$count 笔未结清",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -404,8 +472,14 @@ private fun DashboardScreenPreview() {
             uiState = DashboardUiState(
                 isLoading = false,
                 totalAssetsCents = 45_678_90L,
-                totalLiabilitiesCents = 1_280_00L,
-                netAssetsCents = 44_398_90L,
+                totalLiabilitiesCents = 1_380_00L,
+                netAssetsCents = 44_298_90L,
+                debtSummary = DebtSummaryUiState(
+                    receivableCents = 600_00L,
+                    payableCents = 100_00L,
+                    receivableCount = 2,
+                    payableCount = 1,
+                ),
                 monthLabel = "2026年12月",
                 monthlySummary = MonthlySummaryUiState(
                     incomeCents = 30_000_00L,

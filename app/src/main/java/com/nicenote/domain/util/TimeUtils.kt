@@ -18,6 +18,9 @@ object TimeUtils {
     private val displayDateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm", Locale.CHINA)
 
+    private val displayDateFormatter =
+        DateTimeFormatter.ofPattern("yyyy年MM月dd日", Locale.CHINA)
+
     /**
      * 生成交易组的 timestampText（BR-11）：`yyyy-MM-dd-HH-mm-ss-ff`，
      * 其中 ff 为毫秒的百分位（向下截断）。
@@ -61,6 +64,20 @@ object TimeUtils {
     ): String = Instant.ofEpochMilli(epochMillis)
         .atZone(zone)
         .format(displayDateTimeFormatter)
+
+    /** 仅日期展示文本：`yyyy年MM月dd日`（约定还款日等）。 */
+    fun formatDateForDisplay(
+        epochMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String = Instant.ofEpochMilli(epochMillis)
+        .atZone(zone)
+        .format(displayDateFormatter)
+
+    /** 自然日零点对应的 epoch 毫秒，用于保存“约定还款日”这类纯日期字段。 */
+    fun dateToEpochMillis(
+        date: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long = date.atStartOfDay(zone).toInstant().toEpochMilli()
 
     /**
      * 流水日期分组标题：今天、昨天、当年内显示 `12月04日`，跨年补全年份。

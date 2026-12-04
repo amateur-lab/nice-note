@@ -1,6 +1,7 @@
 package com.nicenote.domain.usecase
 
 import com.nicenote.domain.model.Category
+import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.SemanticType
@@ -30,6 +31,8 @@ class UpdateRecordUseCase @Inject constructor(
         linkedGroupId: String?,
         note: String,
         tradeSide: TradeSide? = null,
+        counterpartyName: String? = null,
+        dueDateEpoch: Long? = null,
     ) {
         require(amountCents > 0) { "金额必须大于 0" }
 
@@ -40,7 +43,31 @@ class UpdateRecordUseCase @Inject constructor(
             SemanticType.TRANSFER -> Category.TRANSFER
             SemanticType.INVEST_TRANSFER -> Category.INVEST_TRANSFER
             SemanticType.INVEST_TRADE -> Category.INVEST_TRADE
+            SemanticType.DEBT_LEND -> Category.DEBT_LEND
+            SemanticType.DEBT_BORROW -> Category.DEBT_BORROW
+            SemanticType.DEBT_RECEIVE -> Category.DEBT_RECEIVE
+            SemanticType.DEBT_REPAY -> Category.DEBT_REPAY
             else -> throw IllegalArgumentException("暂不支持修改该类型记录")
+        }
+
+        val isDebtIssue = semanticType == SemanticType.DEBT_LEND ||
+            semanticType == SemanticType.DEBT_BORROW
+        val isDebtSettlement = semanticType == SemanticType.DEBT_RECEIVE ||
+            semanticType == SemanticType.DEBT_REPAY
+        val effectiveLinkedGroupId = when {
+            isDebtSettlement -> requireNotNull(linkedGroupId) { "请选择要冲减的债务" }
+            isDebtIssue -> null
+            else -> linkedGroupId
+        }
+        val debtInput = if (isDebtIssue) {
+            DebtInput(
+                counterpartyName = requireNotNull(counterpartyName?.trim()?.takeIf {
+                    it.isNotEmpty()
+                }) { "请输入往来对象" },
+                dueDateEpoch = requireNotNull(dueDateEpoch) { "请选择约定还款日" },
+            )
+        } else {
+            null
         }
 
         val entries = when (semanticType) {
@@ -93,6 +120,24 @@ class UpdateRecordUseCase @Inject constructor(
                 )
             }
 
+            SemanticType.DEBT_LEND,
+            SemanticType.DEBT_REPAY -> listOf(
+                LedgerEntryDraft(
+                    accountId = accountId,
+                    direction = EntryDirection.CREDIT,
+                    amountCents = amountCents,
+                ),
+            )
+
+            SemanticType.DEBT_BORROW,
+            SemanticType.DEBT_RECEIVE -> listOf(
+                LedgerEntryDraft(
+                    accountId = accountId,
+                    direction = EntryDirection.DEBIT,
+                    amountCents = amountCents,
+                ),
+            )
+
             else -> listOf(
                 LedgerEntryDraft(
                     accountId = accountId,
@@ -117,9 +162,10 @@ class UpdateRecordUseCase @Inject constructor(
                 subCategoryId = subCategoryId,
                 projectId = projectId,
                 note = note.trim(),
-                linkedGroupId = linkedGroupId,
+                linkedGroupId = effectiveLinkedGroupId,
             ),
             entries = entries,
+            debtInput = debtInput,
         )
     }
 }

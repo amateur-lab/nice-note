@@ -3,13 +3,21 @@ package com.nicenote.data.transaction
 import androidx.room.withTransaction
 import com.nicenote.data.local.NiceNoteDatabase
 import com.nicenote.data.local.dao.AccountDao
+import com.nicenote.data.local.dao.CounterpartyDao
+import com.nicenote.data.local.dao.DebtDao
 import com.nicenote.data.local.dao.LedgerEntryDao
 import com.nicenote.data.local.dao.TransferGroupDao
+import com.nicenote.data.local.entity.CounterpartyEntity
+import com.nicenote.data.local.entity.DebtEntity
 import com.nicenote.data.local.entity.LedgerEntryEntity
+import com.nicenote.data.local.entity.toDomain
 import com.nicenote.data.local.entity.toEntity
 import com.nicenote.domain.exception.CreditLimitExceededException
 import com.nicenote.domain.exception.InsufficientBalanceException
 import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.DebtDirection
+import com.nicenote.domain.model.DebtInput
+import com.nicenote.domain.model.DebtStatus
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.SemanticType
@@ -21,9 +29,14 @@ import javax.inject.Singleton
 /**
  * 写操作统一入口（technical-design.md §4.1 / §4.2 / §4.3）。
  *
- * 所有写入在同一 Room 事务内完成；修改与删除都必须先反向应用旧分录，
+ * 所有写入在同一 Room 事务内完成；修改与删除都必须先反向应用旧分录与旧债务冲减，
  * 再写入新数据或删除交易组，任一步失败整笔回滚。
- * 投资交易与普通收支一样，只产生一条投资账户现金分录，不维护持仓。
+ *
+ * 债务模块约定：
+ * - 借出/借入生成一条资产账户分录，并创建 Debt(issue_group_id = group.id)；
+ * - 收款/还款的 group.linkedGroupId 指向债务的 issue_group_id，冲减 settled_cents；
+ * - 借贷只允许借记卡/现金账户，信用卡严格禁止参与；
+ * - 已有后续收款/还款的借出/借入，禁止修改原借款金额或删除原记录。
  */
 @Singleton
 class TransactionManager @Inject constructor(
@@ -31,18 +44,22 @@ class TransactionManager @Inject constructor(
     private val accountDao: AccountDao,
     private val transferGroupDao: TransferGroupDao,
     private val ledgerEntryDao: LedgerEntryDao,
+    private val counterpartyDao: CounterpartyDao,
+    private val debtDao: DebtDao,
 ) {
 
     suspend fun recordGroup(
         group: TransferGroup,
         entries: List<LedgerEntryDraft>,
+        debtInput: DebtInput? = null,
     ) {
         database.withTransaction {
-            validate(group, entries)
+            validate(group, entries, debtInput)
 
             // 必须先更新余额并回读新值，再构造分录，否则 balanceAfterCents 为旧值
             val appliedEntries = entries.map { applyEntry(it) }
             insertGroupAndEntries(group, appliedEntries)
+            applyNewDebt(group, entries, debtInput)
         }
     }
 
@@ -50,44 +67,154 @@ class TransactionManager @Inject constructor(
         oldGroupId: String,
         newGroup: TransferGroup,
         newEntries: List<LedgerEntryDraft>,
+        debtInput: DebtInput? = null,
     ) {
         require(newGroup.id == oldGroupId) { "修改交易组时 id 必须保持不变" }
         database.withTransaction {
-            require(transferGroupDao.getById(oldGroupId) != null) {
-                "交易组不存在：$oldGroupId"
-            }
-            validate(newGroup, newEntries)
-
+            val oldGroup = transferGroupDao.getById(oldGroupId)?.toDomain()
+                ?: throw IllegalArgumentException("交易组不存在：$oldGroupId")
             val oldEntries = ledgerEntryDao.getByGroupId(oldGroupId)
+
+            val oldIssueDebt = if (oldGroup.semanticType.isDebtIssue()) {
+                debtDao.getByIssueGroupId(oldGroupId)
+            } else {
+                null
+            }
+            val oldSettlementDebt = if (oldGroup.semanticType.isDebtSettlement()) {
+                val linkedGroupId = oldGroup.linkedGroupId
+                    ?: throw IllegalStateException("原收款/还款记录缺少关联债务")
+                debtDao.getByIssueGroupId(linkedGroupId)
+                    ?: throw IllegalStateException("原收款/还款关联的债务不存在")
+            } else {
+                null
+            }
+
+            // 已有后续收款的借出/借入：禁止修改原借款金额或类型，避免账务崩盘。
+            if (oldIssueDebt != null && oldIssueDebt.settledCents > 0) {
+                val sameType = newGroup.semanticType == oldGroup.semanticType
+                val sameAmount =
+                    newEntries.singleOrNull()?.amountCents == oldIssueDebt.principalCents
+                require(sameType && sameAmount) {
+                    "该借款已有收款/还款记录，禁止修改借款金额或类型；请先删除相关收款/还款记录"
+                }
+            }
 
             // 1. 反向应用旧分录，恢复账户余额 / 信用卡欠款
             reverseAppliedEntries(oldEntries)
-            // 2. 删除旧交易组及其分录
+            // 2. 反向冲减旧债务
+            if (oldSettlementDebt != null) {
+                val expectedDirection = settlementDirection(oldGroup.semanticType)
+                check(
+                    expectedDirection != null &&
+                        oldSettlementDebt.direction == expectedDirection,
+                ) { "原收款/还款关联的债务方向不匹配" }
+                val restored = debtDao.unsettle(
+                    oldSettlementDebt.id,
+                    oldEntries.single().amountCents,
+                )
+                check(restored == 1) { "债务回滚失败：${oldSettlementDebt.id}" }
+            }
+            // 3. 删除旧交易组及其分录
             ledgerEntryDao.deleteByGroupId(oldGroupId)
             transferGroupDao.deleteById(oldGroupId)
-            // 3. 应用新分录并写入
+            // 4. 此时旧影响已完全回滚，再校验新数据
+            validate(newGroup, newEntries, debtInput)
+            // 5. 应用新分录并写入
             val appliedEntries = newEntries.map { applyEntry(it) }
             insertGroupAndEntries(newGroup, appliedEntries)
+
+            // 6. 按新交易组重建/调整债务
+            val keepIssueDebt = oldIssueDebt != null &&
+                oldIssueDebt.settledCents > 0 &&
+                newGroup.semanticType == oldGroup.semanticType
+            if (oldIssueDebt != null && !keepIssueDebt) {
+                debtDao.deleteById(oldIssueDebt.id)
+            }
+            when (newGroup.semanticType) {
+                SemanticType.DEBT_LEND,
+                SemanticType.DEBT_BORROW -> {
+                    val requiredInput = requireNotNull(debtInput) {
+                        "借出/借入必须选择往来对象和约定还款日"
+                    }
+                    if (keepIssueDebt) {
+                        updateIssueDebt(
+                            oldDebt = oldIssueDebt!!,
+                            group = newGroup,
+                            amountCents = newEntries.single().amountCents,
+                            debtInput = requiredInput,
+                        )
+                    } else {
+                        createIssueDebt(
+                            group = newGroup,
+                            amountCents = newEntries.single().amountCents,
+                            debtInput = requiredInput,
+                        )
+                    }
+                }
+
+                SemanticType.DEBT_RECEIVE,
+                SemanticType.DEBT_REPAY -> settleDebt(
+                    group = newGroup,
+                    amountCents = newEntries.single().amountCents,
+                )
+
+                else -> Unit
+            }
         }
     }
 
     suspend fun deleteGroup(groupId: String) {
         database.withTransaction {
-            require(transferGroupDao.getById(groupId) != null) {
-                "交易组不存在：$groupId"
-            }
+            val group = transferGroupDao.getById(groupId)?.toDomain()
+                ?: throw IllegalArgumentException("交易组不存在：$groupId")
             val entries = ledgerEntryDao.getByGroupId(groupId)
 
-            // 反向应用分录恢复余额后，再删除交易组与分录
+            val issueDebt = if (group.semanticType.isDebtIssue()) {
+                debtDao.getByIssueGroupId(groupId)
+            } else {
+                null
+            }
+            if (issueDebt != null && issueDebt.settledCents > 0) {
+                throw IllegalArgumentException(
+                    "该借款已有收款/还款记录，禁止删除；请先删除相关收款/还款记录",
+                )
+            }
+
+            val settlementDebt = if (group.semanticType.isDebtSettlement()) {
+                val linkedGroupId = group.linkedGroupId
+                    ?: throw IllegalStateException("收款/还款记录缺少关联债务")
+                debtDao.getByIssueGroupId(linkedGroupId)
+                    ?: throw IllegalStateException("收款/还款关联的债务不存在")
+            } else {
+                null
+            }
+
+            // 反向应用分录恢复余额/信用卡欠款，再删除交易组与分录
             reverseAppliedEntries(entries)
+            if (settlementDebt != null) {
+                val expectedDirection = settlementDirection(group.semanticType)
+                check(
+                    expectedDirection != null &&
+                        settlementDebt.direction == expectedDirection,
+                ) { "收款/还款关联的债务方向不匹配" }
+                val restored = debtDao.unsettle(
+                    settlementDebt.id,
+                    entries.single().amountCents,
+                )
+                check(restored == 1) { "债务回滚失败：${settlementDebt.id}" }
+            }
             ledgerEntryDao.deleteByGroupId(groupId)
             transferGroupDao.deleteById(groupId)
+            if (issueDebt != null) {
+                debtDao.deleteById(issueDebt.id)
+            }
         }
     }
 
     private suspend fun validate(
         group: TransferGroup,
         entries: List<LedgerEntryDraft>,
+        debtInput: DebtInput?,
     ) {
         require(group.id.isNotBlank()) { "交易组 id 不能为空" }
         require(entries.isNotEmpty()) { "交易组至少需要一条分录" }
@@ -124,8 +251,177 @@ class TransactionManager @Inject constructor(
                 require(account.type == AccountType.INVESTMENT) { "投资交易账户必须是投资账户" }
             }
 
+            SemanticType.DEBT_LEND,
+            SemanticType.DEBT_BORROW,
+            SemanticType.DEBT_RECEIVE,
+            SemanticType.DEBT_REPAY -> validateDebtGroup(group, entries, debtInput)
+
             else -> Unit
         }
+    }
+
+    private suspend fun validateDebtGroup(
+        group: TransferGroup,
+        entries: List<LedgerEntryDraft>,
+        debtInput: DebtInput?,
+    ) {
+        require(entries.size == 1) { "借贷交易只生成一条资产账户分录" }
+        val entry = entries.single()
+        val account = requireAccount(entry.accountId)
+        require(
+            account.type == AccountType.BANK_DEBIT || account.type == AccountType.CASH,
+        ) { "借贷只能使用借记卡或现金账户，信用卡不可参与" }
+
+        when (group.semanticType) {
+            SemanticType.DEBT_LEND -> {
+                require(entry.direction == EntryDirection.CREDIT) { "借出必须是出款账户减少" }
+                require(group.linkedGroupId == null) { "借出不能关联其他交易组" }
+                requireDebtInput(debtInput)
+            }
+
+            SemanticType.DEBT_BORROW -> {
+                require(entry.direction == EntryDirection.DEBIT) { "借入必须是收款账户增加" }
+                require(group.linkedGroupId == null) { "借入不能关联其他交易组" }
+                requireDebtInput(debtInput)
+            }
+
+            SemanticType.DEBT_RECEIVE -> {
+                require(entry.direction == EntryDirection.DEBIT) { "收款必须是收款账户增加" }
+                require(debtInput == null) { "收款不创建新债务" }
+                validateSettlement(group, DebtDirection.LEND, entry.amountCents)
+            }
+
+            SemanticType.DEBT_REPAY -> {
+                require(entry.direction == EntryDirection.CREDIT) { "还款必须是付款账户减少" }
+                require(debtInput == null) { "还款不创建新债务" }
+                validateSettlement(group, DebtDirection.BORROW, entry.amountCents)
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun requireDebtInput(debtInput: DebtInput?) {
+        val input = requireNotNull(debtInput) { "借出/借入必须选择往来对象和约定还款日" }
+        require(input.counterpartyName.isNotBlank()) { "请输入往来对象" }
+        require(input.dueDateEpoch > 0) { "请选择约定还款日" }
+    }
+
+    /**
+     * 校验收款/还款关联的债务：必须存在、方向匹配、未结清且金额不超剩余。
+     */
+    private suspend fun validateSettlement(
+        group: TransferGroup,
+        expectedDirection: DebtDirection,
+        amountCents: Long,
+    ): DebtEntity {
+        val issueGroupId = group.linkedGroupId
+            ?: throw IllegalArgumentException("请选择要冲减的债务")
+        val debt = debtDao.getByIssueGroupId(issueGroupId)
+            ?: throw IllegalArgumentException("关联债务不存在")
+        require(debt.direction == expectedDirection) { "债务方向与交易类型不匹配" }
+        require(debt.status == DebtStatus.OPEN) { "该债务已结清" }
+        require(amountCents <= debt.principalCents - debt.settledCents) {
+            "金额不能超过债务未结清余额"
+        }
+        return debt
+    }
+
+    private suspend fun applyNewDebt(
+        group: TransferGroup,
+        entries: List<LedgerEntryDraft>,
+        debtInput: DebtInput?,
+    ) {
+        when (group.semanticType) {
+            SemanticType.DEBT_LEND,
+            SemanticType.DEBT_BORROW -> createIssueDebt(
+                group = group,
+                amountCents = entries.single().amountCents,
+                debtInput = requireNotNull(debtInput) { "借出/借入必须提供债务信息" },
+            )
+
+            SemanticType.DEBT_RECEIVE,
+            SemanticType.DEBT_REPAY -> settleDebt(
+                group = group,
+                amountCents = entries.single().amountCents,
+            )
+
+            else -> Unit
+        }
+    }
+
+    private suspend fun createIssueDebt(
+        group: TransferGroup,
+        amountCents: Long,
+        debtInput: DebtInput,
+    ) {
+        val direction = when (group.semanticType) {
+            SemanticType.DEBT_LEND -> DebtDirection.LEND
+            SemanticType.DEBT_BORROW -> DebtDirection.BORROW
+            else -> error("非借出/借入交易不能创建债务")
+        }
+        val counterparty = findOrCreateCounterparty(debtInput.counterpartyName)
+        debtDao.insert(
+            DebtEntity(
+                id = UUID.randomUUID().toString(),
+                counterpartyId = counterparty.id,
+                direction = direction,
+                principalCents = amountCents,
+                settledCents = 0L,
+                dueDateEpoch = debtInput.dueDateEpoch,
+                issueGroupId = group.id,
+                status = DebtStatus.OPEN,
+                note = group.note,
+            ),
+        )
+    }
+
+    private suspend fun updateIssueDebt(
+        oldDebt: DebtEntity,
+        group: TransferGroup,
+        amountCents: Long,
+        debtInput: DebtInput,
+    ) {
+        val counterparty = findOrCreateCounterparty(debtInput.counterpartyName)
+        val updated = debtDao.updateIssuedDebt(
+            debtId = oldDebt.id,
+            counterpartyId = counterparty.id,
+            principalCents = amountCents,
+            dueDateEpoch = debtInput.dueDateEpoch,
+            note = group.note,
+        )
+        check(updated == 1) { "债务更新失败：${oldDebt.id}" }
+    }
+
+    private suspend fun settleDebt(
+        group: TransferGroup,
+        amountCents: Long,
+    ) {
+        val expectedDirection = settlementDirection(group.semanticType)
+            ?: error("非收款/还款交易不能冲减债务")
+        val debt = validateSettlement(group, expectedDirection, amountCents)
+        val updated = debtDao.settle(debt.id, debt.direction, amountCents)
+        check(updated == 1) { "债务冲减失败：${debt.id}" }
+    }
+
+    private fun settlementDirection(semanticType: SemanticType): DebtDirection? =
+        when (semanticType) {
+            SemanticType.DEBT_RECEIVE -> DebtDirection.LEND
+            SemanticType.DEBT_REPAY -> DebtDirection.BORROW
+            else -> null
+        }
+
+    private suspend fun findOrCreateCounterparty(name: String): CounterpartyEntity {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "往来对象名称不能为空" }
+        counterpartyDao.getByName(trimmed)?.let { return it }
+        val entity = CounterpartyEntity(
+            id = UUID.randomUUID().toString(),
+            name = trimmed,
+            note = "",
+        )
+        counterpartyDao.insert(entity)
+        return entity
     }
 
     private fun requireTwoEntryTransfer(
@@ -217,6 +513,12 @@ class TransactionManager @Inject constructor(
             balanceAfterCents = balanceAfterCents,
         )
     }
+
+    private fun SemanticType.isDebtIssue(): Boolean =
+        this == SemanticType.DEBT_LEND || this == SemanticType.DEBT_BORROW
+
+    private fun SemanticType.isDebtSettlement(): Boolean =
+        this == SemanticType.DEBT_RECEIVE || this == SemanticType.DEBT_REPAY
 
     private data class AppliedEntry(
         val accountId: String,

@@ -41,6 +41,8 @@ class TransactionManagerTest {
             accountDao = database.accountDao(),
             transferGroupDao = database.transferGroupDao(),
             ledgerEntryDao = database.ledgerEntryDao(),
+            counterpartyDao = database.counterpartyDao(),
+            debtDao = database.debtDao(),
         )
     }
 

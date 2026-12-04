@@ -1,10 +1,13 @@
 package com.nicenote.data.repository
 
 import com.nicenote.data.local.dao.AccountDao
+import com.nicenote.data.local.dao.DebtDao
 import com.nicenote.data.local.dao.TransferGroupDao
 import com.nicenote.data.local.entity.toDomain
 import com.nicenote.domain.model.CategoryExpense
 import com.nicenote.domain.model.DashboardData
+import com.nicenote.domain.model.DebtDirection
+import com.nicenote.domain.model.DebtSummary
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.InvestmentFlow
 import com.nicenote.domain.model.MonthlySummary
@@ -17,6 +20,7 @@ import javax.inject.Inject
 class DashboardRepositoryImpl @Inject constructor(
     private val accountDao: AccountDao,
     private val transferGroupDao: TransferGroupDao,
+    private val debtDao: DebtDao,
 ) : DashboardRepository {
 
     override fun observeDashboard(
@@ -27,7 +31,8 @@ class DashboardRepositoryImpl @Inject constructor(
         transferGroupDao.observeMonthlyTotals(monthStartEpoch, monthEndEpoch),
         transferGroupDao.observeExpenseBySubCategory(monthStartEpoch, monthEndEpoch),
         transferGroupDao.observeInvestmentFlows(monthStartEpoch, monthEndEpoch),
-    ) { accountEntities, totals, categoryRows, investmentRows ->
+        debtDao.observeOpenTotals(),
+    ) { accountEntities, totals, categoryRows, investmentRows, debtTotals ->
         val incomeCents = totals
             .firstOrNull { it.semanticType == SemanticType.INCOME }
             ?.totalCents
@@ -57,6 +62,13 @@ class DashboardRepositoryImpl @Inject constructor(
                 )
             }
 
+        val receivable = debtTotals.firstOrNull {
+            it.direction == DebtDirection.LEND
+        }
+        val payable = debtTotals.firstOrNull {
+            it.direction == DebtDirection.BORROW
+        }
+
         DashboardData(
             monthStartEpoch = monthStartEpoch,
             accounts = accountEntities.map { it.toDomain() },
@@ -72,6 +84,12 @@ class DashboardRepositoryImpl @Inject constructor(
                 )
             },
             investmentFlows = investmentFlows,
+            debtSummary = DebtSummary(
+                receivableCents = receivable?.totalCents ?: 0L,
+                payableCents = payable?.totalCents ?: 0L,
+                receivableCount = receivable?.debtCount ?: 0,
+                payableCount = payable?.debtCount ?: 0,
+            ),
         )
     }
 }

@@ -11,6 +11,7 @@ data class DashboardData(
     val monthlySummary: MonthlySummary,
     val categoryExpenses: List<CategoryExpense>,
     val investmentFlows: List<InvestmentFlow> = emptyList(),
+    val debtSummary: DebtSummary = DebtSummary(),
 )
 
 /**

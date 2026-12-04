@@ -3,8 +3,11 @@ package com.nicenote.di
 import android.content.Context
 import androidx.room.Room
 import com.nicenote.data.local.MIGRATION_1_2
+import com.nicenote.data.local.MIGRATION_2_3
 import com.nicenote.data.local.NiceNoteDatabase
 import com.nicenote.data.local.dao.AccountDao
+import com.nicenote.data.local.dao.CounterpartyDao
+import com.nicenote.data.local.dao.DebtDao
 import com.nicenote.data.local.dao.LedgerEntryDao
 import com.nicenote.data.local.dao.TransferGroupDao
 import dagger.Module
@@ -22,7 +25,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): NiceNoteDatabase =
         Room.databaseBuilder(context, NiceNoteDatabase::class.java, "nice_note.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
@@ -35,4 +38,11 @@ object DatabaseModule {
     @Provides
     fun provideLedgerEntryDao(database: NiceNoteDatabase): LedgerEntryDao =
         database.ledgerEntryDao()
+
+    @Provides
+    fun provideCounterpartyDao(database: NiceNoteDatabase): CounterpartyDao =
+        database.counterpartyDao()
+
+    @Provides
+    fun provideDebtDao(database: NiceNoteDatabase): DebtDao = database.debtDao()
 }
