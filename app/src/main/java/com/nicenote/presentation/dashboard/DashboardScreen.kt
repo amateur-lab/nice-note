@@ -48,7 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DashboardRangeOption
-import com.nicenote.presentation.components.DatePickerMonthJumpTitle
+import com.nicenote.presentation.components.DateRangePickerHeader
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.formatCents
 import java.time.Instant
@@ -663,20 +663,26 @@ private fun DashboardDateRangePickerDialog(
             }
         },
     ) {
+        // 自定义 Header 放在 DateRangePicker 上方；原生 Header 在下方用 null 完全隐藏。
+        DateRangePickerHeader(
+            startDateMillis = dateRangePickerState.selectedStartDateMillis,
+            endDateMillis = dateRangePickerState.selectedEndDateMillis,
+            displayedMonthMillis = dateRangePickerState.displayedMonthMillis,
+            yearRange = dateRangePickerState.yearRange,
+            onDisplayedMonthChange = { monthStartUtcMillis ->
+                // 仅改变日历展示月份，已选 start/end 保持不变。
+                dateRangePickerState.displayedMonthMillis = monthStartUtcMillis
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 8.dp),
+        )
         DateRangePicker(
             state = dateRangePickerState,
             modifier = Modifier.weight(1f),
-            title = {
-                DatePickerMonthJumpTitle(
-                    displayedMonthMillis = dateRangePickerState.displayedMonthMillis,
-                    yearRange = dateRangePickerState.yearRange,
-                    onDisplayedMonthChange = { monthStartUtcMillis ->
-                        // Material3 1.4+：displayedMonthMillis 为公开可写属性，仅改变日历展示月份。
-                        dateRangePickerState.displayedMonthMillis = monthStartUtcMillis
-                    },
-                    modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 24.dp),
-                )
-            },
+            // Material3 1.4.0：空 lambda 仍会保留 Header 最小高度和分隔线，传 null 才会完全收起。
+            title = null,
+            headline = null,
             showModeToggle = false,
         )
     }
