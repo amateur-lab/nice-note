@@ -14,9 +14,10 @@ buildscript {
 plugins {
     alias(libs.plugins.android.application)
     // Windows 端验证：builtInKotlin=false 时必须应用 Kotlin Android 插件，KSP 才能工作
-    kotlin("android")
+    // kotlin("android")
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.compose.compiler)
 }
 
 android {

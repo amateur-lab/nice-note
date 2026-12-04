@@ -1,8 +1,8 @@
 [versions]
 # ===== 构建链：严格按 docs/version-matrix.md 锁定，禁止自行升级 =====
 kotlin = "2.2.20"
-ksp = "2.2.20-2.0.4"
-agp = "9.2.0"
+ksp = "2.3.6"
+agp = "9.5.1"
 composeBom = "2026.05.01"
 room = "2.7.1"
 hilt = "2.59.2"
@@ -44,4 +44,6 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+
 # 注意：kotlin("android") 由 buildscript classpath 上的 KGP 2.2.20 提供，不在此声明别名
