@@ -1,13 +1,9 @@
 package com.nicenote.presentation.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -33,14 +29,15 @@ private enum class RangeEndpoint {
 }
 
 /**
- * DateRangePicker 的自定义顶部：左右两个可点击的起止日期字段。
+ * DateRangePicker headline 槽位的自定义内容：
+ * 一行大字号文本展示 `yyyy-MM-dd - yyyy-MM-dd`，开始/结束日期各自可点击。
  *
- * 点击任一端点会打开快速年月选择对话框；确认后只通过
+ * 点击某个端点会打开快速年月选择对话框；确认后只通过
  * [onDisplayedMonthChange] 更新日历展示月份，不修改已选日期。
  * 起止日期文案由 [startDateMillis]/[endDateMillis] 驱动，选择日期后实时刷新。
  */
 @Composable
-fun DateRangePickerHeader(
+fun DateRangePickerHeadline(
     startDateMillis: Long?,
     endDateMillis: Long?,
     displayedMonthMillis: Long,
@@ -52,19 +49,21 @@ fun DateRangePickerHeader(
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        EndpointField(
-            label = "开始时间",
-            value = startDateMillis?.toIsoDate() ?: "开始日期",
+        HeadlineDate(
+            text = startDateMillis?.toIsoDate() ?: "开始日期",
             onClick = { pickerTarget = RangeEndpoint.START },
-            modifier = Modifier.weight(1f),
         )
-        EndpointField(
-            label = "结束时间",
-            value = endDateMillis?.toIsoDate() ?: "结束日期",
+        Text(
+            text = " - ",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HeadlineDate(
+            text = endDateMillis?.toIsoDate() ?: "结束日期",
             onClick = { pickerTarget = RangeEndpoint.END },
-            modifier = Modifier.weight(1f),
         )
     }
 
@@ -99,34 +98,23 @@ fun DateRangePickerHeader(
 }
 
 @Composable
-private fun EndpointField(
-    label: String,
-    value: String,
+private fun HeadlineDate(
+    text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Text(
+        text = text,
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** Material3 DatePicker 的日期毫秒均为 UTC，这里按 UTC 还原为 yyyy-MM-dd。 */
