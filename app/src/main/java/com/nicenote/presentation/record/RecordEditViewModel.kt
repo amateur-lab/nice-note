@@ -24,7 +24,6 @@ import com.nicenote.domain.usecase.RecordDebtLendUseCase
 import com.nicenote.domain.usecase.RecordDebtReceiveUseCase
 import com.nicenote.domain.usecase.RecordDebtRepayUseCase
 import com.nicenote.domain.usecase.RecordInvestmentTradeUseCase
-import com.nicenote.domain.usecase.RecordInvestTransferUseCase
 import com.nicenote.domain.usecase.RecordRefundUseCase
 import com.nicenote.domain.usecase.RecordTransactionUseCase
 import com.nicenote.domain.usecase.RecordTransferUseCase
@@ -100,7 +99,6 @@ class RecordEditViewModel @Inject constructor(
     private val recordAdjustment: RecordAdjustmentUseCase,
     private val recordCreditCardRepay: RecordCreditCardRepayUseCase,
     private val recordTransfer: RecordTransferUseCase,
-    private val recordInvestTransfer: RecordInvestTransferUseCase,
     private val recordInvestmentTrade: RecordInvestmentTradeUseCase,
     private val recordDebtLend: RecordDebtLendUseCase,
     private val recordDebtBorrow: RecordDebtBorrowUseCase,
@@ -236,16 +234,6 @@ class RecordEditViewModel @Inject constructor(
                             fromAccountId = input.accountId,
                             toAccountId = requireNotNull(input.targetAccountId) {
                                 "请选择转入账户"
-                            },
-                            amountCents = input.amountCents,
-                            note = input.note,
-                            occurredAtEpoch = input.occurredAtEpoch,
-                        )
-
-                        SemanticType.INVEST_TRANSFER -> recordInvestTransfer(
-                            fromAccountId = input.accountId,
-                            investmentAccountId = requireNotNull(input.targetAccountId) {
-                                "请选择投资账户"
                             },
                             amountCents = input.amountCents,
                             note = input.note,

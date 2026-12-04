@@ -67,6 +67,7 @@ class TransactionRepositoryImpl @Inject constructor(
         val (accountId, targetAccountId) = when (group.semanticType) {
             SemanticType.CREDIT_CARD_REPAY,
             SemanticType.TRANSFER,
+            // 历史“投资划转”按转账读取，编辑保存后迁移为 TRANSFER。
             SemanticType.INVEST_TRANSFER -> {
                 val from = entries.firstOrNull {
                     it.direction == EntryDirection.CREDIT

@@ -57,23 +57,28 @@ class RecordInvestmentUseCasesTest {
     }
 
     @Test
-    fun recordInvestTransfer_writesInvestTransferGroup() = runBlocking {
+    fun updateLegacyInvestTransfer_migratesToTransfer() = runBlocking {
         val repository = RecordingTransactionRepository()
 
-        RecordInvestTransferUseCase(repository)(
-            fromAccountId = "bank",
-            investmentAccountId = "invest",
-            amountCents = 5_000L,
-            note = "",
+        UpdateRecordUseCase(repository)(
+            groupId = "legacy-invest-transfer",
             occurredAtEpoch = 2_000L,
+            semanticType = SemanticType.INVEST_TRANSFER,
+            accountId = "bank",
+            targetAccountId = "invest",
+            amountCents = 5_000L,
+            subCategoryId = null,
+            projectId = null,
+            linkedGroupId = null,
+            note = "",
         )
 
-        val group = repository.recordedGroup!!
-        assertEquals(SemanticType.INVEST_TRANSFER, group.semanticType)
-        assertEquals(Category.INVEST_TRANSFER, group.category)
+        val group = repository.updatedGroup!!
+        assertEquals(SemanticType.TRANSFER, group.semanticType)
+        assertEquals(Category.TRANSFER, group.category)
         assertEquals(
             listOf("bank" to EntryDirection.CREDIT, "invest" to EntryDirection.DEBIT),
-            repository.recordedEntries.map { it.accountId to it.direction },
+            repository.updatedEntries.map { it.accountId to it.direction },
         )
     }
 
@@ -153,6 +158,7 @@ class RecordInvestmentUseCasesTest {
     private class RecordingTransactionRepository : TransactionRepository {
         var recordedGroup: TransferGroup? = null
         var recordedEntries: List<LedgerEntryDraft> = emptyList()
+        var updatedGroup: TransferGroup? = null
         var updatedEntries: List<LedgerEntryDraft> = emptyList()
 
         override suspend fun recordGroup(
@@ -172,6 +178,7 @@ class RecordInvestmentUseCasesTest {
             debtInput: DebtInput?,
             adjustmentInput: AdjustmentInput?,
         ) {
+            updatedGroup = newGroup
             updatedEntries = entries
         }
 

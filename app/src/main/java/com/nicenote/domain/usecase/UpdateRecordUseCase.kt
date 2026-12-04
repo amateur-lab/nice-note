@@ -36,17 +36,24 @@ class UpdateRecordUseCase @Inject constructor(
         dueDateEpoch: Long? = null,
         targetBalanceCents: Long? = null,
     ) {
+        // 历史“投资划转”统一按转账处理，保存后语义类型迁移为 TRANSFER。
+        val normalizedType = if (semanticType == SemanticType.INVEST_TRANSFER) {
+            SemanticType.TRANSFER
+        } else {
+            semanticType
+        }
+
         // 余额调整不直接输入金额，金额与分录方向由事务内按目标余额差额生成。
-        if (semanticType != SemanticType.ADJUSTMENT) {
+        if (normalizedType != SemanticType.ADJUSTMENT) {
             require(amountCents > 0) { "金额必须大于 0" }
         }
 
-        val category = when (semanticType) {
+        val category = when (normalizedType) {
             SemanticType.EXPENSE -> Category.EXPENSE
             SemanticType.INCOME -> Category.INCOME
             SemanticType.CREDIT_CARD_REPAY -> Category.CREDIT_CARD_REPAY
             SemanticType.TRANSFER -> Category.TRANSFER
-            SemanticType.INVEST_TRANSFER -> Category.INVEST_TRANSFER
+            SemanticType.INVEST_TRANSFER -> Category.TRANSFER
             SemanticType.INVEST_TRADE -> Category.INVEST_TRADE
             SemanticType.DEBT_LEND -> Category.DEBT_LEND
             SemanticType.DEBT_BORROW -> Category.DEBT_BORROW
@@ -56,15 +63,15 @@ class UpdateRecordUseCase @Inject constructor(
             SemanticType.ADJUSTMENT -> Category.ADJUSTMENT
         }
 
-        val isDebtIssue = semanticType == SemanticType.DEBT_LEND ||
-            semanticType == SemanticType.DEBT_BORROW
-        val isDebtSettlement = semanticType == SemanticType.DEBT_RECEIVE ||
-            semanticType == SemanticType.DEBT_REPAY
+        val isDebtIssue = normalizedType == SemanticType.DEBT_LEND ||
+            normalizedType == SemanticType.DEBT_BORROW
+        val isDebtSettlement = normalizedType == SemanticType.DEBT_RECEIVE ||
+            normalizedType == SemanticType.DEBT_REPAY
         val effectiveLinkedGroupId = when {
             isDebtSettlement -> requireNotNull(linkedGroupId) { "请选择要冲减的债务" }
             isDebtIssue -> null
-            semanticType == SemanticType.REFUND -> linkedGroupId?.takeIf { it.isNotBlank() }
-            semanticType == SemanticType.ADJUSTMENT -> null
+            normalizedType == SemanticType.REFUND -> linkedGroupId?.takeIf { it.isNotBlank() }
+            normalizedType == SemanticType.ADJUSTMENT -> null
             else -> linkedGroupId
         }
         val debtInput = if (isDebtIssue) {
@@ -77,7 +84,7 @@ class UpdateRecordUseCase @Inject constructor(
         } else {
             null
         }
-        val adjustmentInput = if (semanticType == SemanticType.ADJUSTMENT) {
+        val adjustmentInput = if (normalizedType == SemanticType.ADJUSTMENT) {
             val target = requireNotNull(targetBalanceCents) { "请输入目标余额" }
             require(target >= 0) { "目标余额不能小于 0" }
             AdjustmentInput(accountId = accountId, targetBalanceCents = target)
@@ -85,7 +92,7 @@ class UpdateRecordUseCase @Inject constructor(
             null
         }
 
-        val entries = when (semanticType) {
+        val entries = when (normalizedType) {
             SemanticType.CREDIT_CARD_REPAY -> {
                 val cardId = requireNotNull(targetAccountId) { "请选择要还款的信用卡" }
                 require(cardId != accountId) { "付款账户与信用卡不能相同" }
@@ -103,7 +110,7 @@ class UpdateRecordUseCase @Inject constructor(
                 )
             }
 
-            SemanticType.TRANSFER, SemanticType.INVEST_TRANSFER -> {
+            SemanticType.TRANSFER -> {
                 val toAccountId = requireNotNull(targetAccountId) { "请选择转入账户" }
                 require(toAccountId != accountId) { "转出账户与转入账户不能相同" }
                 listOf(
@@ -167,7 +174,7 @@ class UpdateRecordUseCase @Inject constructor(
             else -> listOf(
                 LedgerEntryDraft(
                     accountId = accountId,
-                    direction = if (semanticType == SemanticType.EXPENSE) {
+                    direction = if (normalizedType == SemanticType.EXPENSE) {
                         EntryDirection.CREDIT
                     } else {
                         EntryDirection.DEBIT
@@ -183,7 +190,7 @@ class UpdateRecordUseCase @Inject constructor(
                 id = groupId,
                 timestampText = TimeUtils.formatTimestampText(occurredAtEpoch),
                 occurredAtEpoch = occurredAtEpoch,
-                semanticType = semanticType,
+                semanticType = normalizedType,
                 category = category,
                 subCategoryId = subCategoryId,
                 projectId = projectId,

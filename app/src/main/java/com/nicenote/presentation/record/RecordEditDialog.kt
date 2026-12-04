@@ -87,7 +87,6 @@ private enum class RecordType(val semanticType: SemanticType, val label: String)
     DEBT_REPAY(SemanticType.DEBT_REPAY, "还款"),
     CREDIT_CARD_REPAY(SemanticType.CREDIT_CARD_REPAY, "信用卡还款"),
     REFUND(SemanticType.REFUND, "退款/报销"),
-    INVEST_TRANSFER(SemanticType.INVEST_TRANSFER, "投资划转"),
     INVEST_TRADE(SemanticType.INVEST_TRADE, "投资交易"),
     ADJUSTMENT(SemanticType.ADJUSTMENT, "余额调整"),
 }
@@ -108,7 +107,8 @@ private fun SemanticType.toRecordType(): RecordType = when (this) {
     SemanticType.INCOME -> RecordType.INCOME
     SemanticType.CREDIT_CARD_REPAY -> RecordType.CREDIT_CARD_REPAY
     SemanticType.TRANSFER -> RecordType.TRANSFER
-    SemanticType.INVEST_TRANSFER -> RecordType.INVEST_TRANSFER
+    // 历史“投资划转”记录按转账展示和修改，保存后迁移为 TRANSFER。
+    SemanticType.INVEST_TRANSFER -> RecordType.TRANSFER
     SemanticType.INVEST_TRADE -> RecordType.INVEST_TRADE
     SemanticType.DEBT_LEND -> RecordType.DEBT_LEND
     SemanticType.DEBT_BORROW -> RecordType.DEBT_BORROW
@@ -144,7 +144,7 @@ private fun DebtItem.dropdownLabel(): String {
 /**
  * 新增 / 修改 / 删除记账记录的全屏 Dialog。
  * groupId 为 null 表示新增；非 null 表示编辑该交易组（预填并支持删除）。
- * 表单字段随语义类型动态切换：收支、信用卡还款、转账、投资划转、投资交易。
+ * 表单字段随语义类型动态切换：收支、信用卡还款、转账、投资交易、退款/报销、余额调整。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -211,12 +211,12 @@ fun RecordEditDialog(
 
         val sourceOptions = when (recordType) {
             RecordType.CREDIT_CARD_REPAY,
-            RecordType.INVEST_TRANSFER,
             RecordType.DEBT_LEND,
             RecordType.DEBT_BORROW,
             RecordType.DEBT_RECEIVE,
             RecordType.DEBT_REPAY -> cashAccounts
 
+            // 转账两端都允许借记卡、现金和投资账户，仅排除信用卡。
             RecordType.TRANSFER -> nonCredit
             RecordType.INVEST_TRADE -> investmentAccounts
             // 退款可能原路退回信用卡，入账账户包含借记卡/现金/信用卡。
@@ -231,7 +231,6 @@ fun RecordEditDialog(
         val targetOptions = when (recordType) {
             RecordType.CREDIT_CARD_REPAY -> creditCards
             RecordType.TRANSFER -> nonCredit
-            RecordType.INVEST_TRANSFER -> investmentAccounts
             RecordType.INVEST_TRADE,
             RecordType.EXPENSE,
             RecordType.INCOME,
@@ -295,9 +294,7 @@ fun RecordEditDialog(
 
     val isRepay = recordType == RecordType.CREDIT_CARD_REPAY
     val isTransfer = recordType == RecordType.TRANSFER
-    val isInvestTransfer = recordType == RecordType.INVEST_TRANSFER
     val isTrade = recordType == RecordType.INVEST_TRADE
-    val isTransferLike = isTransfer || isInvestTransfer
     val isDebtIssueType = recordType.isDebtIssue
     val isDebtSettlementType = recordType.isDebtSettlement
     val isDebtOut = recordType == RecordType.DEBT_LEND ||
@@ -315,8 +312,7 @@ fun RecordEditDialog(
     val investmentAccounts = accounts.filter { it.type == AccountType.INVESTMENT }
 
     val sourceAccounts = when (recordType) {
-        RecordType.CREDIT_CARD_REPAY,
-        RecordType.INVEST_TRANSFER -> payerAccounts
+        RecordType.CREDIT_CARD_REPAY -> payerAccounts
 
         RecordType.DEBT_LEND,
         RecordType.DEBT_BORROW,
@@ -331,8 +327,8 @@ fun RecordEditDialog(
     }
     val targetAccounts = when (recordType) {
         RecordType.CREDIT_CARD_REPAY -> creditCards
+        // 转入账户可以是任何非信用卡账户，包括投资账户。
         RecordType.TRANSFER -> nonCreditAccounts.filter { it.id != selectedAccountId }
-        RecordType.INVEST_TRANSFER -> investmentAccounts
         else -> emptyList<Account>()
     }
 
@@ -425,7 +421,6 @@ fun RecordEditDialog(
     val sourceIsNonCredit = selectedAccount != null &&
         selectedAccount.type != AccountType.CREDIT
     val targetIsCredit = selectedTargetAccount?.type == AccountType.CREDIT
-    val targetIsInvestment = selectedTargetAccount?.type == AccountType.INVESTMENT
     val tradeSide = TradeSide.entries.firstOrNull { it.name == tradeSideName } ?: TradeSide.BUY
 
     val detailReady = !isEditing || editingDetail != null
@@ -439,7 +434,7 @@ fun RecordEditDialog(
     // 编辑时当前余额已包含旧交易影响，界面限流会误判；交由事务回滚后校验。
     val enforceLimits = !isEditing
     val sourceBalanceInsufficient = enforceLimits &&
-        (isRepay || isTransferLike || isDebtOut) &&
+        (isRepay || isTransfer || isDebtOut) &&
         amountCents != null && amountCents > 0 && selectedAccount != null &&
         amountCents > selectedAccount.balanceCents
     val cardDebtInsufficient = enforceLimits && isRepay &&
@@ -459,7 +454,7 @@ fun RecordEditDialog(
     val debtRemainingInsufficient = isDebtSettlementType &&
         selectedDebt != null && amountCents != null && amountCents > 0 &&
         amountCents > selectedDebt.remainingCents
-    val sameAccount = isTransferLike && selectedAccountId != null &&
+    val sameAccount = isTransfer && selectedAccountId != null &&
         selectedAccountId == selectedTargetAccountId
 
     val amountSupportText = when {
@@ -521,12 +516,6 @@ fun RecordEditDialog(
             amountCents != null && amountCents > 0 &&
                 selectedAccount != null && selectedTargetAccount != null &&
                 sourceIsNonCredit && selectedTargetAccount.type != AccountType.CREDIT &&
-                selectedTargetAccount.id != selectedAccount.id && !amountHasError
-
-        RecordType.INVEST_TRANSFER ->
-            amountCents != null && amountCents > 0 &&
-                selectedAccount != null && selectedTargetAccount != null &&
-                sourceIsPayer && targetIsInvestment &&
                 selectedTargetAccount.id != selectedAccount.id && !amountHasError
 
         RecordType.INVEST_TRADE -> selectedAccount?.type == AccountType.INVESTMENT &&
@@ -660,8 +649,7 @@ fun RecordEditDialog(
                                         }
 
                                         RecordType.CREDIT_CARD_REPAY,
-                                        RecordType.TRANSFER,
-                                        RecordType.INVEST_TRANSFER -> {
+                                        RecordType.TRANSFER -> {
                                             val cents = amountCents
                                             val targetId = selectedTargetAccountId
                                             if (cents != null && cents > 0 && targetId != null) {
@@ -1047,7 +1035,7 @@ fun RecordEditDialog(
                                     }
                                 }
 
-                                RecordType.TRANSFER, RecordType.INVEST_TRANSFER -> {
+                                RecordType.TRANSFER -> {
                                     DropdownField(
                                         label = "转出账户",
                                         selected = sourceAccounts.firstOrNull {
@@ -1061,7 +1049,7 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = if (isInvestTransfer) "投资账户" else "转入账户",
+                                        label = "转入账户",
                                         selected = targetAccounts.firstOrNull {
                                             it.id == selectedTargetAccountId
                                         },
@@ -1072,17 +1060,8 @@ fun RecordEditDialog(
                                             !uiState.isSaving,
                                     )
 
-                                    if (!uiState.isLoading) {
-                                        when {
-                                            isTransfer && nonCreditAccounts.size < 2 ->
-                                                FieldError("需要至少两个非信用卡账户")
-
-                                            isInvestTransfer && payerAccounts.isEmpty() ->
-                                                FieldError("需要至少一个借记卡/现金账户")
-
-                                            isInvestTransfer && investmentAccounts.isEmpty() ->
-                                                FieldError("需要至少一个投资账户")
-                                        }
+                                    if (!uiState.isLoading && nonCreditAccounts.size < 2) {
+                                        FieldError("需要至少两个非信用卡账户")
                                     }
                                 }
 

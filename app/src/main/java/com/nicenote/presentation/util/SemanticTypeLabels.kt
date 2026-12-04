@@ -12,7 +12,8 @@ fun SemanticType.displayName(): String = when (this) {
     SemanticType.DEBT_REPAY -> "还款"
     SemanticType.CREDIT_CARD_REPAY -> "信用卡还款"
     SemanticType.REFUND -> "退款/报销"
-    SemanticType.INVEST_TRANSFER -> "投资划转"
+    // 历史类型：投资划转已合并为普通转账，界面统一展示为“转账”。
+    SemanticType.INVEST_TRANSFER -> "转账"
     SemanticType.INVEST_TRADE -> "投资交易"
     SemanticType.ADJUSTMENT -> "余额调整"
 }

@@ -455,14 +455,14 @@ class TransactionManagerTest {
     }
 
     @Test
-    fun recordInvestTransfer_movesCashAndKeepsTotalAssets() = runBlocking {
+    fun recordTransfer_intoInvestmentAccount_movesCashAndKeepsTotalAssets() = runBlocking {
         insertIcbcDebitAccount(balanceCents = 10_000L)
         insertInvestmentAccount(balanceCents = 1_000L)
         val group = groupOf(
-            id = "tg-invest-transfer",
+            id = "tg-transfer-to-invest",
             occurredAtEpoch = 22_000L,
-            semanticType = SemanticType.INVEST_TRANSFER,
-            category = Category.INVEST_TRANSFER,
+            semanticType = SemanticType.TRANSFER,
+            category = Category.TRANSFER,
         )
 
         transactionManager.recordGroup(
@@ -476,6 +476,29 @@ class TransactionManagerTest {
         assertEquals(8_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
         assertEquals(3_000L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
         assertEquals(2, database.ledgerEntryDao().getByGroupId(group.id).size)
+    }
+
+    @Test
+    fun recordTransfer_fromInvestmentAccount_movesCashBack() = runBlocking {
+        insertInvestmentAccount(balanceCents = 10_000L)
+        insertIcbcDebitAccount(balanceCents = 1_000L)
+        val group = groupOf(
+            id = "tg-transfer-from-invest",
+            occurredAtEpoch = 22_500L,
+            semanticType = SemanticType.TRANSFER,
+            category = Category.TRANSFER,
+        )
+
+        transactionManager.recordGroup(
+            group = group,
+            entries = listOf(
+                LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.CREDIT, 2_000L),
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.DEBIT, 2_000L),
+            ),
+        )
+
+        assertEquals(8_000L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
+        assertEquals(3_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
     }
 
     @Test

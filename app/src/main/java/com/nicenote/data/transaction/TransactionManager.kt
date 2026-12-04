@@ -256,18 +256,6 @@ class TransactionManager @Inject constructor(
                 require(toAccount.type != AccountType.CREDIT) { "信用卡不支持转账" }
             }
 
-            SemanticType.INVEST_TRANSFER -> {
-                val (from, to) = requireTwoEntryTransfer(entries)
-                require(from.accountId != to.accountId) { "转出账户与投资账户不能相同" }
-                val fromAccount = requireAccount(from.accountId)
-                val toAccount = requireAccount(to.accountId)
-                require(
-                    fromAccount.type == AccountType.BANK_DEBIT ||
-                        fromAccount.type == AccountType.CASH,
-                ) { "投资划转只能从借记卡或现金账户转出" }
-                require(toAccount.type == AccountType.INVESTMENT) { "转入账户必须是投资账户" }
-            }
-
             SemanticType.INVEST_TRADE -> {
                 require(entries.size == 1) { "投资交易只生成一条现金分录" }
                 val account = requireAccount(entries.single().accountId)
