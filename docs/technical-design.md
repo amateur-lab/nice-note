@@ -353,11 +353,12 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 
 ## 6. 账户透视查询
 
-- 总资产：`SUM(balance)` where type in 借记卡、现金、投资账户现金。
-- 总负债：信用卡 `balance` 之和 + 未结清借入债务 `principal - settled`。
-- 月度收支：按 `transfer_groups.occurred_at_epoch` 过滤，`semantic_type IN (INCOME, EXPENSE, REFUND)`；退款以负支出处理。`TRANSFER`、`DEBT_*`、`CREDIT_CARD_REPAY`、`INVEST_*`、`ADJUSTMENT` 不计入收支。
-- 投资月度概况：按 `account_id` 聚合本月 `INVEST_TRADE` 分录，`CREDIT` 合计为买入、`DEBIT` 合计为卖出，展示在投资账户行下方。
-- 类别统计：JOIN 分录与账户，按 category/subCategory 聚合。
+- 总资产：`SUM(balance)` where type in 借记卡、现金、投资账户现金；当前快照，不随统计区间变化。
+- 总负债：信用卡 `balance` 之和 + 未结清借入债务 `principal - settled`；当前快照。
+- 统计区间：收支卡片右上角选择本月/本年/至今/自定义（DateRangePicker），仅作用于下方收支、类别与投资期间买卖；区间为 start（含）至 end（不含）。本月/本年为当前自然月/自然年，至今为全部历史至当前时刻，自定义按自然日包含首尾。
+- 区间收支：按 `transfer_groups.occurred_at_epoch` 过滤，`semantic_type IN (INCOME, EXPENSE, REFUND)`；退款以负支出处理。`TRANSFER`、`DEBT_*`、`CREDIT_CARD_REPAY`、`INVEST_*`、`ADJUSTMENT` 不计入收支。
+- 投资透视：所有 `INVESTMENT` 账户 `balance` 合计为总投资资产（快照）；同一统计区间内 `INVEST_TRADE` 分录按方向聚合，`CREDIT` 合计为期间买入、`DEBIT` 合计为期间卖出。
+- 类别统计：在同一统计区间内 JOIN 分录与账户，按 category/subCategory 聚合。
 - 单账户流水：按 `ledger_entries.account_id` 与时间倒序，JOIN 交易组展示语义。
 
 ## 7. CSV 导出设计

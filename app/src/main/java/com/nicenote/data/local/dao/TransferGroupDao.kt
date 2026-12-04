@@ -5,7 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.nicenote.data.local.entity.TransferGroupEntity
-import com.nicenote.data.local.model.InvestmentFlowRow
+import com.nicenote.data.local.model.InvestmentSummaryRow
 import com.nicenote.data.local.model.RecentExpenseRow
 import com.nicenote.data.local.model.RecentRecordRow
 import com.nicenote.data.local.model.SemanticTotalRow
@@ -74,8 +74,8 @@ interface TransferGroupDao {
     fun observeRecentExpenses(limit: Int): Flow<List<RecentExpenseRow>>
 
     /**
-     * 月度收支汇总：按语义类型聚合 startEpoch（含）至 endEpoch（不含）内的收入、支出、退款金额。
-     * 退款在 Repository 层按负支出处理（BR-07）。
+     * 收支汇总：按语义类型聚合 startEpoch（含）至 endEpoch（不含）内的收入、支出、退款金额。
+     * 区间由界面选择（本月/本年/至今/自定义），退款在 Repository 层按负支出处理（BR-07）。
      */
     @Query(
         """
@@ -89,13 +89,13 @@ interface TransferGroupDao {
         GROUP BY g.semantic_type
         """,
     )
-    fun observeMonthlyTotals(
+    fun observeSemanticTotals(
         startEpoch: Long,
         endEpoch: Long,
     ): Flow<List<SemanticTotalRow>>
 
     /**
-     * 月度支出类别占比：按 sub_category_id 聚合 startEpoch（含）至 endEpoch（不含）内的支出金额，降序。
+     * 支出类别占比：按 sub_category_id 聚合 startEpoch（含）至 endEpoch（不含）内的支出金额，降序。
      * sub_category_id 为 NULL 的支出单独成组。
      */
     @Query(
@@ -117,24 +117,28 @@ interface TransferGroupDao {
     ): Flow<List<SubCategoryExpenseRow>>
 
     /**
-     * 月度投资现金流：按账户聚合投资交易分录。
-     * CREDIT 为买入（现金减少），DEBIT 为卖出（现金增加）。
+     * 投资透视聚合：所有投资账户当前余额合计（快照）+
+     * 统计区间内 INVEST_TRADE 买入（CREDIT）/卖出（DEBIT）合计。
      */
     @Query(
         """
-        SELECT e.account_id AS account_id,
-               e.direction AS direction,
-               SUM(e.amount_cents) AS total_cents
+        SELECT
+            (SELECT COALESCE(SUM(balance_cents), 0)
+             FROM accounts
+             WHERE type = 'INVESTMENT') AS total_balance_cents,
+            COALESCE(SUM(CASE WHEN e.direction = 'CREDIT' THEN e.amount_cents ELSE 0 END), 0)
+                AS buy_cents,
+            COALESCE(SUM(CASE WHEN e.direction = 'DEBIT' THEN e.amount_cents ELSE 0 END), 0)
+                AS sell_cents
         FROM ledger_entries e
         INNER JOIN transfer_groups g ON g.id = e.group_id
         WHERE g.semantic_type = 'INVEST_TRADE'
           AND g.occurred_at_epoch >= :startEpoch
           AND g.occurred_at_epoch < :endEpoch
-        GROUP BY e.account_id, e.direction
         """,
     )
-    fun observeInvestmentFlows(
+    fun observeInvestmentSummary(
         startEpoch: Long,
         endEpoch: Long,
-    ): Flow<List<InvestmentFlowRow>>
+    ): Flow<InvestmentSummaryRow>
 }

@@ -17,16 +17,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,8 +47,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.DashboardRangeOption
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.formatCents
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 @Composable
 fun DashboardRoute(
@@ -46,7 +60,12 @@ fun DashboardRoute(
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    DashboardScreen(uiState = uiState, onAccountClick = onAccountClick)
+    DashboardScreen(
+        uiState = uiState,
+        onAccountClick = onAccountClick,
+        onRangeOptionSelected = viewModel::onRangeOptionSelected,
+        onCustomRangeSelected = viewModel::onCustomRangeSelected,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,8 +73,12 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit = {},
+    onRangeOptionSelected: (DashboardRangeOption) -> Unit = {},
+    onCustomRangeSelected: (LocalDate, LocalDate) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var showDateRangePicker by rememberSaveable { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -79,11 +102,25 @@ fun DashboardScreen(
             DashboardContent(
                 uiState = uiState,
                 onAccountClick = onAccountClick,
+                onRangeOptionSelected = onRangeOptionSelected,
+                onCustomRangeClick = { showDateRangePicker = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
             )
         }
+    }
+
+    if (showDateRangePicker) {
+        DashboardDateRangePickerDialog(
+            initialStartDate = uiState.customStartDate,
+            initialEndDate = uiState.customEndDate,
+            onDismiss = { showDateRangePicker = false },
+            onConfirm = { startDate, endDate ->
+                showDateRangePicker = false
+                onCustomRangeSelected(startDate, endDate)
+            },
+        )
     }
 }
 
@@ -91,6 +128,8 @@ fun DashboardScreen(
 private fun DashboardContent(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit,
+    onRangeOptionSelected: (DashboardRangeOption) -> Unit,
+    onCustomRangeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -104,11 +143,21 @@ private fun DashboardContent(
         item(key = "debt-summary") {
             DebtSummaryCards(debtSummary = uiState.debtSummary)
         }
-        item(key = "monthly-summary") {
-            MonthlySummaryCard(uiState = uiState)
+        item(key = "period-summary") {
+            PeriodSummaryCard(
+                uiState = uiState,
+                onRangeOptionSelected = onRangeOptionSelected,
+                onCustomRangeClick = onCustomRangeClick,
+            )
         }
         item(key = "category-expenses") {
-            CategoryExpenseCard(categoryExpenses = uiState.categoryExpenses)
+            CategoryExpenseCard(
+                categoryExpenses = uiState.categoryExpenses,
+                rangeLabel = uiState.rangeOption.label,
+            )
+        }
+        item(key = "investment-overview") {
+            InvestmentOverviewCard(summary = uiState.investmentSummary)
         }
         item(key = "accounts-title") {
             Text(
@@ -175,7 +224,7 @@ private fun AssetSummaryCard(uiState: DashboardUiState) {
 
 /**
  * 债务汇总卡片（FR-06）：应收款（别人欠我）与应还款（我欠别人）。
- * 金额为未结清余额合计，只统计 OPEN 债务。
+ * 金额为未结清余额合计，只统计 OPEN 债务；始终为当前快照。
  */
 @Composable
 private fun DebtSummaryCards(debtSummary: DebtSummaryUiState) {
@@ -239,7 +288,12 @@ private fun DebtCard(
 }
 
 @Composable
-private fun MonthlySummaryCard(uiState: DashboardUiState) {
+private fun PeriodSummaryCard(
+    uiState: DashboardUiState,
+    onRangeOptionSelected: (DashboardRangeOption) -> Unit,
+    onCustomRangeClick: () -> Unit,
+) {
+    val rangeLabel = uiState.rangeOption.label
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(
@@ -248,38 +302,79 @@ private fun MonthlySummaryCard(uiState: DashboardUiState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "本月收支",
+                    text = "${rangeLabel}收支",
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Text(
-                    text = uiState.monthLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                RangeSelector(
+                    selectedOption = uiState.rangeOption,
+                    onOptionSelected = onRangeOptionSelected,
+                    onCustomClick = onCustomRangeClick,
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 SummaryMetric(
                     label = "收入",
-                    amountCents = uiState.monthlySummary.incomeCents,
+                    amountCents = uiState.periodSummary.incomeCents,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
                 SummaryMetric(
                     label = "支出",
-                    amountCents = uiState.monthlySummary.expenseCents,
+                    amountCents = uiState.periodSummary.expenseCents,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                 )
                 SummaryMetric(
                     label = "结余",
-                    amountCents = uiState.monthlySummary.balanceCents,
-                    color = if (uiState.monthlySummary.balanceCents < 0) {
+                    amountCents = uiState.periodSummary.balanceCents,
+                    color = if (uiState.periodSummary.balanceCents < 0) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
                     modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 收支卡片右上角的时间筛选入口：仅影响下方收支、支出分类与投资期间买卖。
+ */
+@Composable
+private fun RangeSelector(
+    selectedOption: DashboardRangeOption,
+    onOptionSelected: (DashboardRangeOption) -> Unit,
+    onCustomClick: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Text(
+            text = "${selectedOption.label} ▼",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clickable { expanded = true }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            DashboardRangeOption.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(text = option.label) },
+                    onClick = {
+                        expanded = false
+                        if (option == DashboardRangeOption.CUSTOM) {
+                            onCustomClick()
+                        } else {
+                            onOptionSelected(option)
+                        }
+                    },
                 )
             }
         }
@@ -310,16 +405,19 @@ private fun SummaryMetric(
 }
 
 @Composable
-private fun CategoryExpenseCard(categoryExpenses: List<CategoryExpenseUiState>) {
+private fun CategoryExpenseCard(
+    categoryExpenses: List<CategoryExpenseUiState>,
+    rangeLabel: String,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
-                text = "本月支出分类",
+                text = "${rangeLabel}支出分类",
                 style = MaterialTheme.typography.titleMedium,
             )
             if (categoryExpenses.isEmpty()) {
                 Text(
-                    text = "本月暂无支出",
+                    text = "${rangeLabel}暂无支出",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
@@ -369,6 +467,41 @@ private fun CategoryExpenseRow(item: CategoryExpenseUiState) {
     }
 }
 
+/**
+ * 全局投资透视：总投资资产为所有投资账户当前余额之和（快照）；
+ * 期间买入/卖出跟随收支卡片上选中的时间范围。
+ */
+@Composable
+private fun InvestmentOverviewCard(summary: InvestmentSummaryUiState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Text(
+                text = "投资透视",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "总投资资产",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = formatCents(summary.totalBalanceCents),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "期间买入：${formatCents(summary.buyCents)} | " +
+                    "期间卖出：${formatCents(summary.sellCents)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 private fun AccountGroupCard(
     group: AccountGroupUiState,
@@ -401,7 +534,6 @@ private fun AccountGroupCard(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
                 AccountRow(
                     account = account,
-                    investmentFlow = group.investmentFlows[account.id],
                     onClick = { onAccountClick(account.id) },
                 )
             }
@@ -412,7 +544,6 @@ private fun AccountGroupCard(
 @Composable
 private fun AccountRow(
     account: Account,
-    investmentFlow: InvestmentFlowUiState? = null,
     onClick: () -> Unit = {},
 ) {
     Row(
@@ -436,10 +567,6 @@ private fun AccountRow(
             val supportingText = when {
                 account.type == AccountType.CREDIT ->
                     "剩余额度 ${formatCents(remainingCreditCents(account))}"
-
-                account.type == AccountType.INVESTMENT ->
-                    "本月买入：${formatCents(investmentFlow?.buyCents ?: 0L)} · " +
-                        "本月卖出：${formatCents(investmentFlow?.sellCents ?: 0L)}"
 
                 else -> null
             }
@@ -497,6 +624,65 @@ private fun EmptyAccountsCard() {
 private fun remainingCreditCents(account: Account): Long =
     (account.creditLimitCents ?: 0L) - account.balanceCents
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DashboardDateRangePickerDialog(
+    initialStartDate: LocalDate?,
+    initialEndDate: LocalDate?,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate, LocalDate) -> Unit,
+) {
+    val today = LocalDate.now()
+    val dateRangePickerState = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = (initialStartDate ?: today.withDayOfMonth(1))
+            .toUtcStartOfDayMillis(),
+        initialSelectedEndDateMillis = (initialEndDate ?: today)
+            .toUtcStartOfDayMillis(),
+    )
+    val startMillis = dateRangePickerState.selectedStartDateMillis
+    val endMillis = dateRangePickerState.selectedEndDateMillis
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (startMillis != null && endMillis != null) {
+                        onConfirm(startMillis.toUtcLocalDate(), endMillis.toUtcLocalDate())
+                    }
+                },
+                enabled = startMillis != null && endMillis != null,
+            ) {
+                Text(text = "确定")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "取消")
+            }
+        },
+    ) {
+        DateRangePicker(
+            state = dateRangePickerState,
+            modifier = Modifier.weight(1f),
+            title = {
+                Text(
+                    text = "选择统计区间",
+                    modifier = Modifier.padding(start = 24.dp, top = 16.dp),
+                )
+            },
+            showModeToggle = false,
+        )
+    }
+}
+
+// Material3 DatePicker 以 UTC 零点毫秒表示日期，与本地区间的转换在此显式处理。
+private fun LocalDate.toUtcStartOfDayMillis(): Long =
+    atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+private fun Long.toUtcLocalDate(): LocalDate =
+    Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
+
 @Preview(showBackground = true, widthDp = 400, heightDp = 900)
 @Composable
 private fun DashboardScreenPreview() {
@@ -513,8 +699,7 @@ private fun DashboardScreenPreview() {
                     receivableCount = 2,
                     payableCount = 1,
                 ),
-                monthLabel = "2026年12月",
-                monthlySummary = MonthlySummaryUiState(
+                periodSummary = PeriodSummaryUiState(
                     incomeCents = 30_000_00L,
                     expenseCents = 4_250_00L,
                     balanceCents = 25_750_00L,
@@ -538,6 +723,11 @@ private fun DashboardScreenPreview() {
                         amountCents = 475_00L,
                         percent = 11,
                     ),
+                ),
+                investmentSummary = InvestmentSummaryUiState(
+                    totalBalanceCents = 8_000_00L,
+                    buyCents = 5_000_00L,
+                    sellCents = 1_500_00L,
                 ),
                 accountGroups = listOf(
                     AccountGroupUiState(
@@ -593,12 +783,6 @@ private fun DashboardScreenPreview() {
                             ),
                         ),
                         totalCents = 8_000_00L,
-                        investmentFlows = mapOf(
-                            "3" to InvestmentFlowUiState(
-                                buyCents = 5_000_00L,
-                                sellCents = 1_500_00L,
-                            ),
-                        ),
                     ),
                 ),
             ),

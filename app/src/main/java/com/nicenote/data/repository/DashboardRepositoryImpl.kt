@@ -8,9 +8,8 @@ import com.nicenote.domain.model.CategoryExpense
 import com.nicenote.domain.model.DashboardData
 import com.nicenote.domain.model.DebtDirection
 import com.nicenote.domain.model.DebtSummary
-import com.nicenote.domain.model.EntryDirection
-import com.nicenote.domain.model.InvestmentFlow
-import com.nicenote.domain.model.MonthlySummary
+import com.nicenote.domain.model.InvestmentSummary
+import com.nicenote.domain.model.PeriodSummary
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.repository.DashboardRepository
 import kotlinx.coroutines.flow.Flow
@@ -24,15 +23,15 @@ class DashboardRepositoryImpl @Inject constructor(
 ) : DashboardRepository {
 
     override fun observeDashboard(
-        monthStartEpoch: Long,
-        monthEndEpoch: Long,
+        startEpoch: Long,
+        endEpoch: Long,
     ): Flow<DashboardData> = combine(
         accountDao.observeAll(),
-        transferGroupDao.observeMonthlyTotals(monthStartEpoch, monthEndEpoch),
-        transferGroupDao.observeExpenseBySubCategory(monthStartEpoch, monthEndEpoch),
-        transferGroupDao.observeInvestmentFlows(monthStartEpoch, monthEndEpoch),
+        transferGroupDao.observeSemanticTotals(startEpoch, endEpoch),
+        transferGroupDao.observeExpenseBySubCategory(startEpoch, endEpoch),
+        transferGroupDao.observeInvestmentSummary(startEpoch, endEpoch),
         debtDao.observeOpenTotals(),
-    ) { accountEntities, totals, categoryRows, investmentRows, debtTotals ->
+    ) { accountEntities, totals, categoryRows, investmentSummary, debtTotals ->
         val incomeCents = totals
             .firstOrNull { it.semanticType == SemanticType.INCOME }
             ?.totalCents
@@ -46,22 +45,6 @@ class DashboardRepositoryImpl @Inject constructor(
             ?.totalCents
             ?: 0L
 
-        val investmentFlows = investmentRows
-            .groupBy { it.accountId }
-            .map { (accountId, rows) ->
-                InvestmentFlow(
-                    accountId = accountId,
-                    buyCents = rows
-                        .firstOrNull { it.direction == EntryDirection.CREDIT }
-                        ?.totalCents
-                        ?: 0L,
-                    sellCents = rows
-                        .firstOrNull { it.direction == EntryDirection.DEBIT }
-                        ?.totalCents
-                        ?: 0L,
-                )
-            }
-
         val receivable = debtTotals.firstOrNull {
             it.direction == DebtDirection.LEND
         }
@@ -70,11 +53,10 @@ class DashboardRepositoryImpl @Inject constructor(
         }
 
         DashboardData(
-            monthStartEpoch = monthStartEpoch,
             accounts = accountEntities.map { it.toDomain() },
-            monthlySummary = MonthlySummary(
+            periodSummary = PeriodSummary(
                 incomeCents = incomeCents,
-                // BR-07：退款冲减支出，可能出现月度净支出为负（退往月款项）
+                // BR-07：退款冲减支出，可能出现区间净支出为负（退往期款项）
                 expenseCents = grossExpenseCents - refundCents,
             ),
             categoryExpenses = categoryRows.map { row ->
@@ -83,7 +65,11 @@ class DashboardRepositoryImpl @Inject constructor(
                     amountCents = row.totalCents,
                 )
             },
-            investmentFlows = investmentFlows,
+            investmentSummary = InvestmentSummary(
+                totalBalanceCents = investmentSummary.totalBalanceCents,
+                buyCents = investmentSummary.buyCents,
+                sellCents = investmentSummary.sellCents,
+            ),
             debtSummary = DebtSummary(
                 receivableCents = receivable?.totalCents ?: 0L,
                 payableCents = payable?.totalCents ?: 0L,

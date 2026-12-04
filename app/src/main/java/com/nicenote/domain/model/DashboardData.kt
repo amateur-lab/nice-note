@@ -2,32 +2,33 @@ package com.nicenote.domain.model
 
 /**
  * 账户透视页聚合数据（FR-06）：
- * 账户列表 + 月度收支汇总 + 月度支出类别占比。
+ * 账户列表 + 统计区间收支汇总 + 区间支出类别占比 + 投资透视。
+ * 账户余额与债务汇总为当前快照；收支、分类与投资期间买卖由选中时间范围过滤。
  * 所有金额仍以“分”为单位，UI 层负责格式化。
  */
 data class DashboardData(
-    val monthStartEpoch: Long,
     val accounts: List<Account>,
-    val monthlySummary: MonthlySummary,
+    val periodSummary: PeriodSummary,
     val categoryExpenses: List<CategoryExpense>,
-    val investmentFlows: List<InvestmentFlow> = emptyList(),
+    val investmentSummary: InvestmentSummary = InvestmentSummary(),
     val debtSummary: DebtSummary = DebtSummary(),
 )
 
 /**
- * 单个投资账户的本月现金流：买入为 CREDIT 合计，卖出为 DEBIT 合计。
+ * 投资透视：所有投资账户当前余额合计（快照）+
+ * 统计区间内 INVEST_TRADE 买入（CREDIT）/卖出（DEBIT）合计。
  */
-data class InvestmentFlow(
-    val accountId: String,
-    val buyCents: Long,
-    val sellCents: Long,
+data class InvestmentSummary(
+    val totalBalanceCents: Long = 0L,
+    val buyCents: Long = 0L,
+    val sellCents: Long = 0L,
 )
 
 /**
- * 月度收支汇总。expenseCents 已按 BR-07 以退款冲减（退款记为负支出）。
+ * 统计区间收支汇总。expenseCents 已按 BR-07 以退款冲减（退款记为负支出）。
  * 结余 = 收入 - 支出（支出为冲减后的净支出）。
  */
-data class MonthlySummary(
+data class PeriodSummary(
     val incomeCents: Long,
     val expenseCents: Long,
 ) {
@@ -35,7 +36,7 @@ data class MonthlySummary(
 }
 
 /**
- * 月度支出类别聚合项。subCategoryId 为 null 表示未设置类型的支出。
+ * 统计区间支出类别聚合项。subCategoryId 为 null 表示未设置类型的支出。
  */
 data class CategoryExpense(
     val subCategoryId: String?,
