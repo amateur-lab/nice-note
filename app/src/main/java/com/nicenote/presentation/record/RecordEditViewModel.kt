@@ -30,6 +30,7 @@ data class RecordInput(
     val amountCents: Long,
     val subCategoryId: String?,
     val note: String,
+    val occurredAtEpoch: Long,
     val targetAccountId: String? = null,
 )
 
@@ -143,8 +144,7 @@ class RecordEditViewModel @Inject constructor(
                         ?: throw IllegalStateException("记录尚未加载")
                     updateRecord(
                         groupId = editingId,
-                        timestampText = detail.timestampText,
-                        occurredAtEpoch = detail.occurredAtEpoch,
+                        occurredAtEpoch = input.occurredAtEpoch,
                         semanticType = input.semanticType,
                         accountId = input.accountId,
                         targetAccountId = input.targetAccountId,
@@ -162,6 +162,7 @@ class RecordEditViewModel @Inject constructor(
                         },
                         amountCents = input.amountCents,
                         note = input.note,
+                        occurredAtEpoch = input.occurredAtEpoch,
                     )
                 } else {
                     recordTransaction(
@@ -170,6 +171,7 @@ class RecordEditViewModel @Inject constructor(
                         amountCents = input.amountCents,
                         subCategoryId = input.subCategoryId,
                         note = input.note,
+                        occurredAtEpoch = input.occurredAtEpoch,
                     )
                 }
                 actionState.update { it.copy(isSaving = false, saveCompleted = true) }

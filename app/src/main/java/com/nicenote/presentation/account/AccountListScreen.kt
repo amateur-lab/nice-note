@@ -160,12 +160,17 @@ private fun AccountList(
             item(key = "recent-records-header") {
                 SectionHeader(text = "最近记录")
             }
-            items(items = recentRecords, key = { "record-${it.id}" }) { record ->
-                RecentRecordRow(
-                    record = record,
-                    onClick = { onRecordItemClick(record.id) },
-                )
-                HorizontalDivider()
+            groupRecentRecordsByDate(recentRecords).forEach { group ->
+                item(key = "record-date-${group.date}") {
+                    DateGroupHeader(text = group.label)
+                }
+                items(items = group.records, key = { "record-${it.id}" }) { record ->
+                    RecentRecordRow(
+                        record = record,
+                        onClick = { onRecordItemClick(record.id) },
+                    )
+                    HorizontalDivider()
+                }
             }
         }
     }
@@ -248,6 +253,18 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
+private fun DateGroupHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
 private fun CenteredHint(
     text: String,
     modifier: Modifier = Modifier,
@@ -303,7 +320,7 @@ private fun AccountListScreenPreview() {
                         category = Category.EXPENSE,
                         subCategoryId = "food",
                         note = "午饭",
-                        occurredAtEpoch = 2L,
+                        occurredAtEpoch = System.currentTimeMillis(),
                         amountCents = 3_500L,
                         accountNames = listOf("银行信用卡"),
                     ),
@@ -313,7 +330,7 @@ private fun AccountListScreenPreview() {
                         category = Category.CREDIT_CARD_REPAY,
                         subCategoryId = null,
                         note = "",
-                        occurredAtEpoch = 1L,
+                        occurredAtEpoch = System.currentTimeMillis() - 86_400_000L,
                         amountCents = 50_000L,
                         accountNames = listOf("招商银行借记卡", "银行信用卡"),
                     ),

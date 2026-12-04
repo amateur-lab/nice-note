@@ -3,6 +3,7 @@ package com.nicenote.presentation.record
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,17 +15,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,9 +51,19 @@ import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.SubCategoryOption
 import com.nicenote.domain.model.expenseSubCategories
 import com.nicenote.domain.model.incomeSubCategories
+import com.nicenote.domain.util.TimeUtils
 import com.nicenote.presentation.components.DropdownField
 import com.nicenote.presentation.util.formatCents
 import com.nicenote.presentation.util.parseYuanToCents
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+// 时间选择分两步：先选日期，再选时分；用 Int 常量便于 rememberSaveable。
+private const val TIME_PICKER_NONE = 0
+private const val TIME_PICKER_DATE = 1
+private const val TIME_PICKER_TIME = 2
 
 private enum class RecordType(val semanticType: SemanticType, val label: String) {
     EXPENSE(SemanticType.EXPENSE, "支出"),
@@ -84,6 +101,10 @@ fun RecordEditDialog(
     }
     var note by rememberSaveable { mutableStateOf("") }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    // 新增时默认当前时间；编辑时由记录预填覆盖
+    var occurredAtEpoch by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
+    var timePickerStep by rememberSaveable { mutableStateOf(TIME_PICKER_NONE) }
+    var pendingDateEpochDay by rememberSaveable { mutableStateOf(0L) }
 
     LaunchedEffect(groupId) {
         viewModel.start(groupId)
@@ -139,6 +160,7 @@ fun RecordEditDialog(
         }
         recordType = type
         amountText = formatCents(detail.amountCents)
+        occurredAtEpoch = detail.occurredAtEpoch
         selectedAccountId = detail.accountId
         selectedCreditCardId = detail.targetAccountId
         selectedSubCategoryId = detail.subCategoryId
@@ -253,6 +275,7 @@ fun RecordEditDialog(
                                                         amountCents = cents,
                                                         subCategoryId = null,
                                                         note = note,
+                                                        occurredAtEpoch = occurredAtEpoch,
                                                         targetAccountId = creditCardId,
                                                     ),
                                                 )
@@ -265,6 +288,7 @@ fun RecordEditDialog(
                                                     amountCents = cents,
                                                     subCategoryId = selectedSubCategory.id,
                                                     note = note,
+                                                    occurredAtEpoch = occurredAtEpoch,
                                                 ),
                                             )
                                         }
@@ -345,6 +369,31 @@ fun RecordEditDialog(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+
+                            OutlinedButton(
+                                onClick = { timePickerStep = TIME_PICKER_DATE },
+                                enabled = !uiState.isSaving,
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    horizontal = 16.dp,
+                                    vertical = 12.dp,
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.Start,
+                                ) {
+                                    Text(
+                                        text = "时间",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = TimeUtils.formatDateTimeForDisplay(occurredAtEpoch),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                            }
 
                             if (isRepay) {
                                 DropdownField(
@@ -429,6 +478,37 @@ fun RecordEditDialog(
         }
     }
 
+    when (timePickerStep) {
+        TIME_PICKER_DATE -> RecordDatePickerDialog(
+            initialEpochMillis = occurredAtEpoch,
+            onDismiss = { timePickerStep = TIME_PICKER_NONE },
+            onConfirm = { date ->
+                pendingDateEpochDay = date.toEpochDay()
+                timePickerStep = TIME_PICKER_TIME
+            },
+        )
+
+        TIME_PICKER_TIME -> RecordTimePickerDialog(
+            initialEpochMillis = occurredAtEpoch,
+            onDismiss = { timePickerStep = TIME_PICKER_NONE },
+            onConfirm = { hour, minute ->
+                // 保留原有的秒/毫秒，降低补账到同一分钟时交易组 id 冲突的概率
+                val previous = Instant.ofEpochMilli(occurredAtEpoch)
+                    .atZone(ZoneId.systemDefault())
+                occurredAtEpoch = TimeUtils.toEpochMillis(
+                    date = LocalDate.ofEpochDay(pendingDateEpochDay),
+                    hour = hour,
+                    minute = minute,
+                    second = previous.second,
+                    millisecond = previous.nano / 1_000_000,
+                )
+                timePickerStep = TIME_PICKER_NONE
+            },
+        )
+
+        else -> Unit
+    }
+
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
@@ -456,6 +536,93 @@ fun RecordEditDialog(
         )
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecordDatePickerDialog(
+    initialEpochMillis: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+) {
+    val initialDate = Instant.ofEpochMilli(initialEpochMillis)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate.toUtcStartOfDayMillis(),
+    )
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    datePickerState.selectedDateMillis?.let { millis ->
+                        onConfirm(millis.toUtcLocalDate())
+                    }
+                },
+                enabled = datePickerState.selectedDateMillis != null,
+            ) {
+                Text(text = "确定")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "取消")
+            }
+        },
+    ) {
+        DatePicker(state = datePickerState)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecordTimePickerDialog(
+    initialEpochMillis: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (hour: Int, minute: Int) -> Unit,
+) {
+    val initialTime = Instant.ofEpochMilli(initialEpochMillis)
+        .atZone(ZoneId.systemDefault())
+        .toLocalTime()
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialTime.hour,
+        initialMinute = initialTime.minute,
+        is24Hour = true,
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "选择时间") },
+        text = {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TimePicker(state = timePickerState)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(timePickerState.hour, timePickerState.minute) },
+            ) {
+                Text(text = "确定")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "取消")
+            }
+        },
+    )
+}
+
+// Material3 DatePicker 以 UTC 零点毫秒表示日期，与本地区间的转换在此显式处理。
+private fun LocalDate.toUtcStartOfDayMillis(): Long =
+    atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+private fun Long.toUtcLocalDate(): LocalDate =
+    Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
 @Composable
 private fun CenteredMessage(

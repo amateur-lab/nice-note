@@ -6,10 +6,11 @@ import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.TransferGroup
 import com.nicenote.domain.repository.TransactionRepository
+import com.nicenote.domain.util.TimeUtils
 import javax.inject.Inject
 
 /**
- * 修改交易组：保留原 id 与发生时间，由 TransactionManager 在同一事务内
+ * 修改交易组：保留原 id，允许更新发生时间；由 TransactionManager 在同一事务内
  * 反向回滚旧分录影响后再应用新分录。
  */
 class UpdateRecordUseCase @Inject constructor(
@@ -18,7 +19,6 @@ class UpdateRecordUseCase @Inject constructor(
 
     suspend operator fun invoke(
         groupId: String,
-        timestampText: String,
         occurredAtEpoch: Long,
         semanticType: SemanticType,
         accountId: String,
@@ -73,7 +73,7 @@ class UpdateRecordUseCase @Inject constructor(
             oldGroupId = groupId,
             newGroup = TransferGroup(
                 id = groupId,
-                timestampText = timestampText,
+                timestampText = TimeUtils.formatTimestampText(occurredAtEpoch),
                 occurredAtEpoch = occurredAtEpoch,
                 semanticType = semanticType,
                 category = category,

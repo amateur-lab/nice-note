@@ -22,13 +22,13 @@ class RecordTransactionUseCase @Inject constructor(
         amountCents: Long,
         subCategoryId: String?,
         note: String,
+        occurredAtEpoch: Long,
     ) {
         require(semanticType == SemanticType.EXPENSE || semanticType == SemanticType.INCOME) {
             "当前仅支持收入与支出记账"
         }
         require(amountCents > 0) { "金额必须大于 0" }
 
-        val occurredAtEpoch = System.currentTimeMillis()
         val generated = TransferGroupIdGenerator.generate(occurredAtEpoch)
         val category = when (semanticType) {
             SemanticType.EXPENSE -> Category.EXPENSE

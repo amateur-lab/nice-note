@@ -22,11 +22,11 @@ class RecordCreditCardRepayUseCase @Inject constructor(
         creditCardAccountId: String,
         amountCents: Long,
         note: String,
+        occurredAtEpoch: Long,
     ) {
         require(amountCents > 0) { "还款金额必须大于 0" }
         require(payerAccountId != creditCardAccountId) { "付款账户与信用卡不能相同" }
 
-        val occurredAtEpoch = System.currentTimeMillis()
         val generated = TransferGroupIdGenerator.generate(occurredAtEpoch)
 
         transactionRepository.recordGroup(
