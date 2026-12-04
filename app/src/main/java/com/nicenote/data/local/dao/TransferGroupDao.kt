@@ -140,7 +140,11 @@ interface TransferGroupDao {
 
     /**
      * 投资透视聚合：所有投资账户当前余额合计（快照）+
-     * 统计区间内 INVEST_TRADE 买入（CREDIT）/卖出（DEBIT）合计。
+     * 统计区间内投资账户转入/转出，以及 INVEST_TRADE 买入/卖出合计。
+     *
+     * 转入/转出取涉及 INVESTMENT 账户的 TRANSFER（含历史 INVEST_TRANSFER）：
+     * 投资账户 DEBIT 为转入，CREDIT 为转出。买入/卖出取 INVEST_TRADE：
+     * CREDIT 为买入，DEBIT 为卖出。
      */
     @Query(
         """
@@ -151,7 +155,25 @@ interface TransferGroupDao {
             COALESCE(SUM(CASE WHEN e.direction = 'CREDIT' THEN e.amount_cents ELSE 0 END), 0)
                 AS buy_cents,
             COALESCE(SUM(CASE WHEN e.direction = 'DEBIT' THEN e.amount_cents ELSE 0 END), 0)
-                AS sell_cents
+                AS sell_cents,
+            (SELECT COALESCE(SUM(ei.amount_cents), 0)
+             FROM ledger_entries ei
+             INNER JOIN transfer_groups gi ON gi.id = ei.group_id
+             INNER JOIN accounts ai ON ai.id = ei.account_id
+             WHERE gi.semantic_type IN ('TRANSFER', 'INVEST_TRANSFER')
+               AND ai.type = 'INVESTMENT'
+               AND ei.direction = 'DEBIT'
+               AND gi.occurred_at_epoch >= :startEpoch
+               AND gi.occurred_at_epoch < :endEpoch) AS transfer_in_cents,
+            (SELECT COALESCE(SUM(eo.amount_cents), 0)
+             FROM ledger_entries eo
+             INNER JOIN transfer_groups go ON go.id = eo.group_id
+             INNER JOIN accounts ao ON ao.id = eo.account_id
+             WHERE go.semantic_type IN ('TRANSFER', 'INVEST_TRANSFER')
+               AND ao.type = 'INVESTMENT'
+               AND eo.direction = 'CREDIT'
+               AND go.occurred_at_epoch >= :startEpoch
+               AND go.occurred_at_epoch < :endEpoch) AS transfer_out_cents
         FROM ledger_entries e
         INNER JOIN transfer_groups g ON g.id = e.group_id
         WHERE g.semantic_type = 'INVEST_TRADE'

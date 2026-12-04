@@ -17,12 +17,15 @@ data class DashboardData(
 
 /**
  * 投资透视：所有投资账户当前余额合计（快照）+
- * 统计区间内 INVEST_TRADE 买入（CREDIT）/卖出（DEBIT）合计。
+ * 统计区间内资金面（转入/转出）与交易面（买入/卖出）合计。
+ * 转入为投资账户 DEBIT，转出为 CREDIT；买入为 CREDIT，卖出为 DEBIT。
  */
 data class InvestmentSummary(
     val totalBalanceCents: Long = 0L,
     val buyCents: Long = 0L,
     val sellCents: Long = 0L,
+    val transferInCents: Long = 0L,
+    val transferOutCents: Long = 0L,
 )
 
 /**

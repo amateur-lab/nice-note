@@ -344,7 +344,7 @@ private fun PeriodSummaryCard(
 }
 
 /**
- * 收支卡片右上角的时间筛选入口：仅影响下方收支、收入/支出分类与投资期间买卖。
+ * 收支卡片右上角的时间筛选入口：仅影响下方收支、收入/支出分类与投资资金面/交易面统计。
  */
 @Composable
 private fun RangeSelector(
@@ -498,7 +498,7 @@ private fun CategoryShareRow(item: CategoryShareUiState) {
 
 /**
  * 全局投资透视：总投资资产为所有投资账户当前余额之和（快照）；
- * 期间买入/卖出跟随收支卡片上选中的时间范围。
+ * 资金面转入/转出与交易面买入/卖出均跟随收支卡片上选中的时间范围。
  */
 @Composable
 private fun InvestmentOverviewCard(summary: InvestmentSummaryUiState) {
@@ -521,6 +521,13 @@ private fun InvestmentOverviewCard(summary: InvestmentSummaryUiState) {
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "期间转入：${formatCents(summary.transferInCents)} | " +
+                    "期间转出：${formatCents(summary.transferOutCents)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "期间买入：${formatCents(summary.buyCents)} | " +
                     "期间卖出：${formatCents(summary.sellCents)}",
@@ -785,6 +792,8 @@ private fun DashboardScreenPreview() {
                     totalBalanceCents = 8_000_00L,
                     buyCents = 5_000_00L,
                     sellCents = 1_500_00L,
+                    transferInCents = 10_000_00L,
+                    transferOutCents = 2_000_00L,
                 ),
                 accountGroups = listOf(
                     AccountGroupUiState(

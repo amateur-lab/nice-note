@@ -65,6 +65,8 @@ data class InvestmentSummaryUiState(
     val totalBalanceCents: Long = 0,
     val buyCents: Long = 0,
     val sellCents: Long = 0,
+    val transferInCents: Long = 0,
+    val transferOutCents: Long = 0,
 )
 
 data class AccountGroupUiState(
@@ -184,6 +186,8 @@ private fun DashboardData.toUiState(
             totalBalanceCents = investmentSummary.totalBalanceCents,
             buyCents = investmentSummary.buyCents,
             sellCents = investmentSummary.sellCents,
+            transferInCents = investmentSummary.transferInCents,
+            transferOutCents = investmentSummary.transferOutCents,
         ),
         accountGroups = groups,
         debtSummary = DebtSummaryUiState(

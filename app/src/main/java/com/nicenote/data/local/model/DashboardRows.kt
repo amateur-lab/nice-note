@@ -22,10 +22,13 @@ data class SubCategoryTotalRow(
 
 /**
  * 投资透视聚合投影：投资账户当前余额合计（快照）+
- * 统计区间内 INVEST_TRADE 买入（CREDIT）/卖出（DEBIT）合计。
+ * 统计区间内投资账户的转入/转出，以及 INVEST_TRADE 买入/卖出合计。
+ * 转入为投资账户 DEBIT，转出为投资账户 CREDIT；买入为 CREDIT，卖出为 DEBIT。
  */
 data class InvestmentSummaryRow(
     @ColumnInfo(name = "total_balance_cents") val totalBalanceCents: Long,
     @ColumnInfo(name = "buy_cents") val buyCents: Long,
     @ColumnInfo(name = "sell_cents") val sellCents: Long,
+    @ColumnInfo(name = "transfer_in_cents") val transferInCents: Long,
+    @ColumnInfo(name = "transfer_out_cents") val transferOutCents: Long,
 )
