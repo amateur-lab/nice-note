@@ -5,16 +5,22 @@ import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DashboardData
+import com.nicenote.domain.model.DashboardRangeOption
+import com.nicenote.domain.model.DashboardTimeRange
 import com.nicenote.domain.usecase.GetDashboardUseCase
 import com.nicenote.domain.usecase.GetSubCategoriesUseCase
 import com.nicenote.presentation.util.displayName
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.time.Instant
-import java.time.ZoneId
+import kotlinx.coroutines.flow.update
+import java.time.LocalDate
 import javax.inject.Inject
 
 data class DashboardUiState(
@@ -22,9 +28,13 @@ data class DashboardUiState(
     val totalAssetsCents: Long = 0,
     val totalLiabilitiesCents: Long = 0,
     val netAssetsCents: Long = 0,
-    val monthLabel: String = "",
-    val monthlySummary: MonthlySummaryUiState = MonthlySummaryUiState(),
+    /** 统计区当前时间选项；顶部资产/负债为快照，不受此选项影响。 */
+    val rangeOption: DashboardRangeOption = DashboardRangeOption.THIS_MONTH,
+    val customStartDate: LocalDate? = null,
+    val customEndDate: LocalDate? = null,
+    val periodSummary: PeriodSummaryUiState = PeriodSummaryUiState(),
     val categoryExpenses: List<CategoryExpenseUiState> = emptyList(),
+    val investmentSummary: InvestmentSummaryUiState = InvestmentSummaryUiState(),
     val accountGroups: List<AccountGroupUiState> = emptyList(),
     val debtSummary: DebtSummaryUiState = DebtSummaryUiState(),
 )
@@ -36,7 +46,7 @@ data class DebtSummaryUiState(
     val payableCount: Int = 0,
 )
 
-data class MonthlySummaryUiState(
+data class PeriodSummaryUiState(
     val incomeCents: Long = 0,
     val expenseCents: Long = 0,
     val balanceCents: Long = 0,
@@ -49,18 +59,17 @@ data class CategoryExpenseUiState(
     val percent: Int,
 )
 
+data class InvestmentSummaryUiState(
+    val totalBalanceCents: Long = 0,
+    val buyCents: Long = 0,
+    val sellCents: Long = 0,
+)
+
 data class AccountGroupUiState(
     val type: AccountType,
     val title: String,
     val accounts: List<Account>,
     val totalCents: Long,
-    /** 投资分组内按账户索引的本月买卖金额；其他分组为空。 */
-    val investmentFlows: Map<String, InvestmentFlowUiState> = emptyMap(),
-)
-
-data class InvestmentFlowUiState(
-    val buyCents: Long,
-    val sellCents: Long,
 )
 
 private val accountGroupOrder = listOf(
@@ -70,42 +79,72 @@ private val accountGroupOrder = listOf(
     AccountType.INVESTMENT,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     getDashboard: GetDashboardUseCase,
     getSubCategories: GetSubCategoriesUseCase,
 ) : ViewModel() {
 
+    /**
+     * 仅供卡片级收支/分类/投资统计使用的时间筛选。
+     * 总资产、总负债、应收/应付与账户列表均为当前快照，不受影响。
+     */
+    private val selectedTimeRange = MutableStateFlow(DashboardTimeRange())
+
     val uiState: StateFlow<DashboardUiState> = combine(
-        getDashboard(),
+        // 区间与查询结果成对发射，避免切换时标题与数据短暂不一致。
+        selectedTimeRange.flatMapLatest { range ->
+            getDashboard(range).map { dashboard -> dashboard to range }
+        },
         getSubCategories(),
-    ) { dashboard, subCategories ->
-        dashboard.toUiState(subCategories.associate { it.id to it.name })
+    ) { (dashboard, range), subCategories ->
+        dashboard.toUiState(
+            subCategoryNames = subCategories.associate { it.id to it.name },
+            selectedRange = range,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardUiState(),
     )
+
+    /** 本月/本年/至今可直接生效；自定义需等待日期范围选择确认。 */
+    fun onRangeOptionSelected(option: DashboardRangeOption) {
+        if (option == DashboardRangeOption.CUSTOM) return
+        selectedTimeRange.update { it.copy(option = option) }
+    }
+
+    fun onCustomRangeSelected(startDate: LocalDate, endDate: LocalDate) {
+        selectedTimeRange.value = DashboardTimeRange(
+            option = DashboardRangeOption.CUSTOM,
+            customStartDate = startDate,
+            customEndDate = endDate,
+        )
+    }
 }
+
+/** 统计区时间选项的界面文案。 */
+val DashboardRangeOption.label: String
+    get() = when (this) {
+        DashboardRangeOption.THIS_MONTH -> "本月"
+        DashboardRangeOption.THIS_YEAR -> "本年"
+        DashboardRangeOption.UP_TO_NOW -> "至今"
+        DashboardRangeOption.CUSTOM -> "自定义"
+    }
 
 private fun DashboardData.toUiState(
     subCategoryNames: Map<String, String>,
+    selectedRange: DashboardTimeRange,
 ): DashboardUiState {
     // 总资产 = 借记卡 + 现金 + 投资账户现金（应收款不计入，technical-design.md §6）。
-    // 总负债 = 信用卡当前欠款 + 未结清借入债务（应还款）。
+    // 总负债 = 信用卡当前欠款 + 未结清借入债务（应还款）。两者均为快照。
     val totalAssetsCents = accounts
         .filter { it.type != AccountType.CREDIT }
         .sumOf { it.balanceCents }
     val totalLiabilitiesCents = accounts
         .filter { it.type == AccountType.CREDIT }
         .sumOf { it.balanceCents } + debtSummary.payableCents
-
-    val investmentFlowsByAccount = investmentFlows.associate { flow ->
-        flow.accountId to InvestmentFlowUiState(
-            buyCents = flow.buyCents,
-            sellCents = flow.sellCents,
-        )
-    }
 
     val groups = accountGroupOrder.mapNotNull { type ->
         val members = accounts.filter { it.type == type }
@@ -117,16 +156,10 @@ private fun DashboardData.toUiState(
                 title = type.displayName(),
                 accounts = members,
                 totalCents = members.sumOf { it.balanceCents },
-                investmentFlows = if (type == AccountType.INVESTMENT) {
-                    investmentFlowsByAccount
-                } else {
-                    emptyMap()
-                },
             )
         }
     }
 
-    val month = Instant.ofEpochMilli(monthStartEpoch).atZone(ZoneId.systemDefault())
     val categoryTotalCents = categoryExpenses.sumOf { it.amountCents }
     val categoryItems = categoryExpenses.map { category ->
         CategoryExpenseUiState(
@@ -150,13 +183,20 @@ private fun DashboardData.toUiState(
         totalAssetsCents = totalAssetsCents,
         totalLiabilitiesCents = totalLiabilitiesCents,
         netAssetsCents = totalAssetsCents - totalLiabilitiesCents,
-        monthLabel = "${month.year}年${month.monthValue}月",
-        monthlySummary = MonthlySummaryUiState(
-            incomeCents = monthlySummary.incomeCents,
-            expenseCents = monthlySummary.expenseCents,
-            balanceCents = monthlySummary.balanceCents,
+        rangeOption = selectedRange.option,
+        customStartDate = selectedRange.customStartDate,
+        customEndDate = selectedRange.customEndDate,
+        periodSummary = PeriodSummaryUiState(
+            incomeCents = periodSummary.incomeCents,
+            expenseCents = periodSummary.expenseCents,
+            balanceCents = periodSummary.balanceCents,
         ),
         categoryExpenses = categoryItems,
+        investmentSummary = InvestmentSummaryUiState(
+            totalBalanceCents = investmentSummary.totalBalanceCents,
+            buyCents = investmentSummary.buyCents,
+            sellCents = investmentSummary.sellCents,
+        ),
         accountGroups = groups,
         debtSummary = DebtSummaryUiState(
             receivableCents = debtSummary.receivableCents,
