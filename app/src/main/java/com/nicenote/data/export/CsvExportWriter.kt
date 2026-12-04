@@ -1,7 +1,6 @@
 package com.nicenote.data.export
 
 import com.nicenote.data.local.model.ExportRow
-import com.nicenote.domain.model.subCategoryLabel
 import java.math.BigDecimal
 
 /**
@@ -33,16 +32,22 @@ object CsvExportWriter {
         "balance_after",
     )
 
-    fun build(rows: List<ExportRow>): String = buildString {
+    fun build(
+        rows: List<ExportRow>,
+        subCategoryNames: Map<String, String> = emptyMap(),
+    ): String = buildString {
         append(BOM)
         append(HEADER.joinToString(","))
         rows.forEach { row ->
             append(LINE_SEPARATOR)
-            append(buildRow(row))
+            append(buildRow(row, subCategoryNames))
         }
     }
 
-    fun buildRow(row: ExportRow): String = listOf(
+    fun buildRow(
+        row: ExportRow,
+        subCategoryNames: Map<String, String> = emptyMap(),
+    ): String = listOf(
         row.groupId,
         row.timestampText,
         row.semanticType.name,
@@ -51,7 +56,7 @@ object CsvExportWriter {
         row.direction.name,
         formatAmount(row.amountCents),
         row.category.name,
-        formatSubCategory(row.subCategoryId),
+        formatSubCategory(row.subCategoryId, subCategoryNames),
         row.projectId.orEmpty(),
         // counterparty 尚未建模，按约定留空
         "",
@@ -69,10 +74,14 @@ object CsvExportWriter {
 
     /**
      * 保留原始 sub_category_id；存在显示名映射时输出 "id(名称)"，如 "food(饮食)"。
+     * 分类名称来自 sub_categories 表，改名后再次导出使用新名称。
      */
-    private fun formatSubCategory(subCategoryId: String?): String {
+    private fun formatSubCategory(
+        subCategoryId: String?,
+        subCategoryNames: Map<String, String>,
+    ): String {
         if (subCategoryId.isNullOrBlank()) return ""
-        val label = subCategoryLabel(subCategoryId) ?: return subCategoryId
+        val label = subCategoryNames[subCategoryId] ?: return subCategoryId
         return "$subCategoryId($label)"
     }
 

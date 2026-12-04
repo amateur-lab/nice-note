@@ -16,6 +16,15 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: String): AccountEntity?
 
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    fun observeById(id: String): Flow<AccountEntity?>
+
+    /**
+     * BR-01：排除当前账户后，统计同名的未停用账户数量（改名/启用时查重）。
+     */
+    @Query("SELECT COUNT(*) FROM accounts WHERE name = :name AND enabled = 1 AND id != :id")
+    suspend fun countOtherEnabledByName(name: String, id: String): Int
+
     @Query("SELECT balance_cents FROM accounts WHERE id = :accountId")
     suspend fun getBalanceCents(accountId: String): Long?
 
@@ -27,6 +36,29 @@ interface AccountDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(account: AccountEntity)
+
+    /**
+     * 编辑账户资料：余额/欠款、类型与创建时间不允许通过此入口修改。
+     */
+    @Query(
+        """
+        UPDATE accounts
+        SET name = :name,
+            credit_limit_cents = :creditLimitCents,
+            billing_day = :billingDay,
+            due_day = :dueDay,
+            enabled = :enabled
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateProfile(
+        id: String,
+        name: String,
+        creditLimitCents: Long?,
+        billingDay: Int?,
+        dueDay: Int?,
+        enabled: Boolean,
+    ): Int
 
     /**
      * 资产类账户（借记卡/现金/投资）减少，带余额守卫。

@@ -1,0 +1,280 @@
+package com.nicenote.presentation.category
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nicenote.domain.exception.DuplicateProjectNameException
+import com.nicenote.domain.exception.DuplicateSubCategoryNameException
+import com.nicenote.domain.model.Project
+import com.nicenote.domain.model.ProjectDraft
+import com.nicenote.domain.model.SubCategory
+import com.nicenote.domain.model.SubCategoryType
+import com.nicenote.domain.usecase.GetProjectsUseCase
+import com.nicenote.domain.usecase.GetSubCategoriesUseCase
+import com.nicenote.domain.usecase.SaveSubCategoryUseCase
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * 分类编辑器中的细项草稿。id 为 null 表示新增；已有细项不可删除，只能改名或停用。
+ */
+data class ProjectEditorState(
+    val id: String? = null,
+    val name: String = "",
+    val enabled: Boolean = true,
+)
+
+data class CategoryEditorState(
+    val categoryId: String? = null,
+    val type: SubCategoryType = SubCategoryType.EXPENSE,
+    val name: String = "",
+    val enabled: Boolean = true,
+    val projects: List<ProjectEditorState> = emptyList(),
+)
+
+data class CategoryManagementUiState(
+    val isLoading: Boolean = true,
+    val categories: List<SubCategory> = emptyList(),
+    val projects: List<Project> = emptyList(),
+    val editor: CategoryEditorState? = null,
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+private data class CategoryManagementActionState(
+    val editor: CategoryEditorState? = null,
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+@HiltViewModel
+class CategoryManagementViewModel @Inject constructor(
+    getSubCategories: GetSubCategoriesUseCase,
+    getProjects: GetProjectsUseCase,
+    private val saveSubCategory: SaveSubCategoryUseCase,
+) : ViewModel() {
+
+    private val actionState = MutableStateFlow(CategoryManagementActionState())
+
+    val uiState: StateFlow<CategoryManagementUiState> = combine(
+        getSubCategories(),
+        getProjects(),
+        actionState,
+    ) { categories, projects, action ->
+        CategoryManagementUiState(
+            isLoading = false,
+            categories = categories,
+            projects = projects,
+            editor = action.editor,
+            isSaving = action.isSaving,
+            errorMessage = action.errorMessage,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = CategoryManagementUiState(),
+    )
+
+    fun openAdd(type: SubCategoryType) {
+        actionState.update {
+            it.copy(
+                editor = CategoryEditorState(type = type),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun openEdit(category: SubCategory) {
+        val categoryProjects = uiState.value.projects
+            .filter { it.subCategoryId == category.id }
+            .map { project ->
+                ProjectEditorState(
+                    id = project.id,
+                    name = project.name,
+                    enabled = project.enabled,
+                )
+            }
+        actionState.update {
+            it.copy(
+                editor = CategoryEditorState(
+                    categoryId = category.id,
+                    type = category.type,
+                    name = category.name,
+                    enabled = category.enabled,
+                    projects = categoryProjects,
+                ),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun onNameChange(name: String) {
+        actionState.update { state ->
+            state.copy(
+                editor = state.editor?.copy(name = name),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun onEnabledChange(enabled: Boolean) {
+        actionState.update { state ->
+            state.copy(editor = state.editor?.copy(enabled = enabled))
+        }
+    }
+
+    fun onProjectNameChange(index: Int, name: String) {
+        updateProject(index) { it.copy(name = name) }
+        actionState.update { it.copy(errorMessage = null) }
+    }
+
+    fun onProjectEnabledChange(index: Int, enabled: Boolean) {
+        updateProject(index) { it.copy(enabled = enabled) }
+    }
+
+    fun addProjectRow() {
+        actionState.update { state ->
+            val editor = state.editor ?: return@update state
+            state.copy(
+                editor = editor.copy(projects = editor.projects + ProjectEditorState()),
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun removeProjectRow(index: Int) {
+        actionState.update { state ->
+            val editor = state.editor ?: return@update state
+            val target = editor.projects.getOrNull(index) ?: return@update state
+            // 已有细项只允许停用，不做物理删除；仅移除本次新增的草稿行。
+            if (target.id != null) return@update state
+            state.copy(
+                editor = editor.copy(
+                    projects = editor.projects.filterIndexed { i, _ -> i != index },
+                ),
+                errorMessage = null,
+            )
+        }
+    }
+
+    private fun updateProject(
+        index: Int,
+        transform: (ProjectEditorState) -> ProjectEditorState,
+    ) {
+        actionState.update { state ->
+            val editor = state.editor ?: return@update state
+            if (index !in editor.projects.indices) return@update state
+            state.copy(
+                editor = editor.copy(
+                    projects = editor.projects.mapIndexed { i, project ->
+                        if (i == index) transform(project) else project
+                    },
+                ),
+            )
+        }
+    }
+
+    fun dismissEditor() {
+        if (actionState.value.isSaving) return
+        actionState.update { it.copy(editor = null, errorMessage = null) }
+    }
+
+    fun saveEditor() {
+        val editor = actionState.value.editor ?: return
+        if (actionState.value.isSaving) return
+
+        // 已有细项不允许留空；本次新增的空行则直接忽略。
+        if (editor.projects.any { it.id != null && it.name.isBlank() }) {
+            actionState.update { it.copy(errorMessage = "细项名称不能为空") }
+            return
+        }
+        val projectDrafts = editor.projects.mapNotNull { project ->
+            when {
+                project.id == null && project.name.isBlank() -> null
+                else -> ProjectDraft(
+                    id = project.id,
+                    name = project.name.trim(),
+                    enabled = project.enabled,
+                )
+            }
+        }
+
+        viewModelScope.launch {
+            actionState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                saveSubCategory(
+                    id = editor.categoryId,
+                    name = editor.name,
+                    type = editor.type,
+                    enabled = editor.enabled,
+                    projects = projectDrafts,
+                )
+                actionState.update {
+                    it.copy(isSaving = false, editor = null, errorMessage = null)
+                }
+            } catch (e: DuplicateSubCategoryNameException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = "分类名称已存在")
+                }
+            } catch (e: DuplicateProjectNameException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = "细项名称已存在")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = e.message ?: "保存失败，请重试")
+                }
+            } catch (_: Exception) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = "保存失败，请重试")
+                }
+            }
+        }
+    }
+
+    /**
+     * 分类行内快速启停；不传细项列表，已有细项保持不变。
+     */
+    fun setEnabled(category: SubCategory, enabled: Boolean) {
+        if (actionState.value.isSaving) return
+        viewModelScope.launch {
+            actionState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                saveSubCategory(
+                    id = category.id,
+                    name = category.name,
+                    type = category.type,
+                    enabled = enabled,
+                )
+                actionState.update { it.copy(isSaving = false) }
+            } catch (e: DuplicateSubCategoryNameException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = "分类名称已存在")
+                }
+            } catch (e: DuplicateProjectNameException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = "细项名称已存在")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = e.message ?: "保存失败，请重试")
+                }
+            } catch (_: Exception) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = "保存失败，请重试")
+                }
+            }
+        }
+    }
+}

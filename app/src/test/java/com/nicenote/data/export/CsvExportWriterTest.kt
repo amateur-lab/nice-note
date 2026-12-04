@@ -61,7 +61,10 @@ class CsvExportWriterTest {
 
     @Test
     fun `row keeps raw sub category id with label and two decimal amounts`() {
-        val csv = CsvExportWriter.build(listOf(row()))
+        val csv = CsvExportWriter.build(
+            rows = listOf(row()),
+            subCategoryNames = mapOf("food" to "饮食"),
+        )
         val dataLine = csv.substringAfter(CsvExportWriter.LINE_SEPARATOR)
 
         assertEquals(
@@ -88,6 +91,7 @@ class CsvExportWriterTest {
                 linkedGroupId = "g-0",
                 balanceAfterCents = -12_345L,
             ),
+            subCategoryNames = mapOf("food" to "饮食"),
         )
 
         assertEquals(
@@ -123,7 +127,10 @@ class CsvExportWriterTest {
 
     @Test
     fun `note with comma is quoted in assembled row`() {
-        val line = CsvExportWriter.buildRow(row(note = "午饭,加蛋"))
+        val line = CsvExportWriter.buildRow(
+            row = row(note = "午饭,加蛋"),
+            subCategoryNames = mapOf("food" to "饮食"),
+        )
 
         assertEquals(
             "2026-12-05-14-30-00-01,2026-12-05-14-30-00-01,EXPENSE," +

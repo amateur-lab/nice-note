@@ -164,6 +164,38 @@ CREATE INDEX idx_tg_time ON transfer_groups(occurred_at_epoch DESC);
 CREATE INDEX idx_tg_type ON transfer_groups(semantic_type, occurred_at_epoch);
 ```
 
+`sub_categories`（v4 新增，FR-05 自定义分类）：
+
+```sql
+CREATE TABLE sub_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,          -- INCOME | EXPENSE
+  enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX idx_sub_category_type_enabled ON sub_categories(type, enabled);
+```
+
+`projects`（v4 新增，FR-05 自定义小类）：
+
+```sql
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  sub_category_id TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY(sub_category_id) REFERENCES sub_categories(id)
+);
+CREATE INDEX idx_project_sub_category ON projects(sub_category_id);
+```
+
+数据库当前版本为 4。迁移 3→4 新建 `sub_categories`、`projects` 并补种默认分类/小类：
+分类 id 沿用 `food/transport/shopping/other_expense/salary/bonus/other_income`，
+保证历史 `transfer_groups.sub_category_id` 升级后仍可解析名称；默认小类按大类初始化
+（饮食→水果/正餐，交通→地铁/打车，购物→日用品/服饰，工资→月薪，奖金→年终奖等）。
+首次安装由应用启动时在 Room `withTransaction` 内按“分类→小类”顺序补种。
+停用分类/小类只影响记账表单可选范围，历史记录继续展示。
+
 `ledger_entries`：
 
 ```sql
@@ -343,6 +375,7 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 ```
 MainScreen
  ├─ RecordEditScreen(type?, groupId?)
+ ├─ CategoryManagementScreen
  ├─ AccountsOverviewScreen
  │   ├─ AccountDetailScreen(accountId)
  │   └─ DebtListScreen
@@ -350,6 +383,10 @@ MainScreen
 ```
 
 记账页根据 `semanticType` 动态渲染字段，避免一次性展示无关输入。信用卡还款与借入还款在类型选择器中分别显示为“信用卡还款”和“还款”。
+
+界面术语统一：固定 `Category` 显示为“收支类型”（支出/收入），`SubCategory` 显示为“分类”，
+`Project` 显示为“细项”。分类管理页以“支出分类/收入分类”两个 Tab 切换；新增分类时可同时
+添加多个细项，细项在记账表单中按所选分类联动加载且为选填。
 
 ## 9. 兼容与适配
 

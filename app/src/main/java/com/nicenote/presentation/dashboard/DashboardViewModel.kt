@@ -5,13 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DashboardData
-import com.nicenote.domain.model.subCategoryLabel
 import com.nicenote.domain.usecase.GetDashboardUseCase
+import com.nicenote.domain.usecase.GetSubCategoriesUseCase
 import com.nicenote.presentation.util.displayName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.ZoneId
@@ -73,18 +73,24 @@ private val accountGroupOrder = listOf(
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     getDashboard: GetDashboardUseCase,
+    getSubCategories: GetSubCategoriesUseCase,
 ) : ViewModel() {
 
-    val uiState: StateFlow<DashboardUiState> = getDashboard()
-        .map { it.toUiState() }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = DashboardUiState(),
-        )
+    val uiState: StateFlow<DashboardUiState> = combine(
+        getDashboard(),
+        getSubCategories(),
+    ) { dashboard, subCategories ->
+        dashboard.toUiState(subCategories.associate { it.id to it.name })
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = DashboardUiState(),
+    )
 }
 
-private fun DashboardData.toUiState(): DashboardUiState {
+private fun DashboardData.toUiState(
+    subCategoryNames: Map<String, String>,
+): DashboardUiState {
     // 总资产 = 借记卡 + 现金 + 投资账户现金（应收款不计入，technical-design.md §6）。
     // 总负债 = 信用卡当前欠款 + 未结清借入债务（应还款）。
     val totalAssetsCents = accounts
@@ -125,8 +131,8 @@ private fun DashboardData.toUiState(): DashboardUiState {
     val categoryItems = categoryExpenses.map { category ->
         CategoryExpenseUiState(
             subCategoryId = category.subCategoryId,
-            label = subCategoryLabel(category.subCategoryId)
-                ?: category.subCategoryId
+            label = category.subCategoryId
+                ?.let { id -> subCategoryNames[id] ?: id }
                 ?: "未分类",
             amountCents = category.amountCents,
             percent = if (categoryTotalCents > 0) {
