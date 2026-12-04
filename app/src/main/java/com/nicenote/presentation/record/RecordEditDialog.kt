@@ -57,6 +57,7 @@ import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DebtDirection
 import com.nicenote.domain.model.DebtItem
+import com.nicenote.domain.model.RecentExpense
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.SubCategoryOption
 import com.nicenote.domain.model.TradeSide
@@ -85,8 +86,10 @@ private enum class RecordType(val semanticType: SemanticType, val label: String)
     DEBT_RECEIVE(SemanticType.DEBT_RECEIVE, "收款"),
     DEBT_REPAY(SemanticType.DEBT_REPAY, "还款"),
     CREDIT_CARD_REPAY(SemanticType.CREDIT_CARD_REPAY, "信用卡还款"),
+    REFUND(SemanticType.REFUND, "退款/报销"),
     INVEST_TRANSFER(SemanticType.INVEST_TRANSFER, "投资划转"),
     INVEST_TRADE(SemanticType.INVEST_TRADE, "投资交易"),
+    ADJUSTMENT(SemanticType.ADJUSTMENT, "余额调整"),
 }
 
 private val RecordType.isDebtIssue: Boolean
@@ -111,7 +114,24 @@ private fun SemanticType.toRecordType(): RecordType = when (this) {
     SemanticType.DEBT_BORROW -> RecordType.DEBT_BORROW
     SemanticType.DEBT_RECEIVE -> RecordType.DEBT_RECEIVE
     SemanticType.DEBT_REPAY -> RecordType.DEBT_REPAY
+    SemanticType.REFUND -> RecordType.REFUND
+    SemanticType.ADJUSTMENT -> RecordType.ADJUSTMENT
     else -> RecordType.EXPENSE
+}
+
+/**
+ * 退款/报销“关联原支出”下拉项。groupId 为 null 表示不关联。
+ */
+private data class ExpenseLinkOption(
+    val groupId: String?,
+    val label: String,
+)
+
+private fun RecentExpense.linkLabel(): String {
+    val date = TimeUtils.formatDateForDisplay(occurredAtEpoch)
+    val account = accountNames.firstOrNull()?.let { " · $it" }.orEmpty()
+    val noteText = note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+    return "$date · ${formatCents(amountCents)}$account$noteText"
 }
 
 private fun DebtItem.dropdownLabel(): String {
@@ -149,6 +169,8 @@ fun RecordEditDialog(
     var counterpartyName by rememberSaveable { mutableStateOf("") }
     var dueDateEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedDebtIssueGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedExpenseGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var targetBalanceText by rememberSaveable { mutableStateOf("") }
     var showDueDatePicker by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     // 新增时默认当前时间；编辑时由记录预填覆盖
@@ -197,6 +219,9 @@ fun RecordEditDialog(
 
             RecordType.TRANSFER -> nonCredit
             RecordType.INVEST_TRADE -> investmentAccounts
+            // 退款可能原路退回信用卡，入账账户包含借记卡/现金/信用卡。
+            RecordType.REFUND -> nonInvestment
+            RecordType.ADJUSTMENT -> accounts
             RecordType.EXPENSE, RecordType.INCOME -> nonInvestment
         }
         if (selectedAccountId == null || sourceOptions.none { it.id == selectedAccountId }) {
@@ -213,14 +238,12 @@ fun RecordEditDialog(
             RecordType.DEBT_LEND,
             RecordType.DEBT_BORROW,
             RecordType.DEBT_RECEIVE,
-            RecordType.DEBT_REPAY -> emptyList<Account>()
+            RecordType.DEBT_REPAY,
+            RecordType.REFUND,
+            RecordType.ADJUSTMENT -> emptyList<Account>()
         }
         if (targetOptions.isEmpty()) {
-            if (recordType == RecordType.EXPENSE || recordType == RecordType.INCOME ||
-                recordType.isDebtIssue || recordType.isDebtSettlement
-            ) {
-                selectedTargetAccountId = null
-            }
+            selectedTargetAccountId = null
         } else if (selectedTargetAccountId == null ||
             targetOptions.none { it.id == selectedTargetAccountId } ||
             (recordType != RecordType.INVEST_TRADE &&
@@ -255,6 +278,12 @@ fun RecordEditDialog(
         } else {
             null
         }
+        selectedExpenseGroupId = if (type == RecordType.REFUND) {
+            detail.linkedGroupId
+        } else {
+            null
+        }
+        targetBalanceText = detail.targetBalanceCents?.let { formatCents(it) }.orEmpty()
     }
 
     val dismissIfIdle: () -> Unit = {
@@ -296,6 +325,8 @@ fun RecordEditDialog(
 
         RecordType.TRANSFER -> nonCreditAccounts
         RecordType.INVEST_TRADE -> investmentAccounts
+        RecordType.REFUND -> nonInvestmentAccounts
+        RecordType.ADJUSTMENT -> accounts
         RecordType.EXPENSE, RecordType.INCOME -> nonInvestmentAccounts
     }
     val targetAccounts = when (recordType) {
@@ -344,6 +375,22 @@ fun RecordEditDialog(
     }
     val selectedDebt = debtOptions.firstOrNull {
         it.issueGroupId == selectedDebtIssueGroupId
+    }
+    // 关联原支出下拉：首项“不关联”。编辑较早的退款时，已关联记录可能
+    // 不在最近 20 条内，补一个占位项避免保存时丢失关联。
+    val expenseOptions = buildList {
+        add(ExpenseLinkOption(null, "不关联"))
+        uiState.recentExpenses.forEach { expense ->
+            add(ExpenseLinkOption(expense.groupId, expense.linkLabel()))
+        }
+        val linkedId = editingDetail
+            ?.takeIf { it.semanticType == SemanticType.REFUND }
+            ?.linkedGroupId
+        if (recordType == RecordType.REFUND && linkedId != null &&
+            none { it.groupId == linkedId }
+        ) {
+            add(ExpenseLinkOption(linkedId, "原支出记录（较早）"))
+        }
     }
     // 已有后续收款/还款的借出/借入：金额与类型锁定，只允许改往来对象/到期日/备注。
     val issueAmountLocked = isEditing && isDebtIssueType &&
@@ -401,6 +448,13 @@ fun RecordEditDialog(
     val buyCashInsufficient = enforceLimits && isTrade && tradeSide == TradeSide.BUY &&
         amountCents != null && amountCents > 0 && selectedAccount != null &&
         amountCents > selectedAccount.balanceCents
+    // 退款原路退回信用卡时，入账的 DEBIT 不能超过当前欠款，否则欠款会变成负数。
+    val refundCreditInsufficient = enforceLimits &&
+        recordType == RecordType.REFUND &&
+        selectedAccount != null &&
+        selectedAccount.type == AccountType.CREDIT &&
+        amountCents != null && amountCents > 0 &&
+        amountCents > selectedAccount.balanceCents
     // 债务下拉中的当前债务已按“先回滚本笔旧冲减”调整，因此编辑时也可直接校验剩余额度。
     val debtRemainingInsufficient = isDebtSettlementType &&
         selectedDebt != null && amountCents != null && amountCents > 0 &&
@@ -419,11 +473,39 @@ fun RecordEditDialog(
 
         cardDebtInsufficient -> "金额不能超过信用卡当前欠款"
         buyCashInsufficient -> "买入金额不能超过投资账户现金余额"
+        refundCreditInsufficient -> "退款金额不能超过信用卡当前欠款"
         debtRemainingInsufficient -> "金额不能超过债务未结清余额"
         sameAccount -> "转出账户与转入账户不能相同"
         else -> null
     }
     val amountHasError = !issueAmountLocked && amountSupportText != null
+
+    // 余额调整：目标余额必须是合法非负数；新建时与当前余额相同、信用卡超额度都在此拦截。
+    val targetBalanceCents = parseYuanToCents(targetBalanceText)
+    val adjustmentTargetError = when {
+        targetBalanceText.isNotBlank() && targetBalanceCents == null ->
+            "请输入大于等于 0 且最多两位小数的金额"
+
+        targetBalanceCents != null && !isEditing && selectedAccount != null &&
+            targetBalanceCents == selectedAccount.balanceCents ->
+            "目标余额与当前余额相同，无需调整"
+
+        targetBalanceCents != null && selectedAccount != null &&
+            selectedAccount.type == AccountType.CREDIT &&
+            selectedAccount.creditLimitCents != null &&
+            targetBalanceCents > selectedAccount.creditLimitCents ->
+            "调整后的欠款不能超过信用卡额度"
+
+        else -> null
+    }
+    val adjustmentSupportText = when {
+        selectedAccount == null -> "请输入调整后的目标余额"
+        selectedAccount.type == AccountType.CREDIT ->
+            "当前欠款 ${formatCents(selectedAccount.balanceCents)} · 额度 " +
+                formatCents(selectedAccount.creditLimitCents ?: 0L)
+
+        else -> "当前余额 ${formatCents(selectedAccount.balanceCents)}"
+    }
 
     val canSave = formReady && !uiState.isSaving && when (recordType) {
         RecordType.EXPENSE, RecordType.INCOME -> amountCents != null && amountCents > 0 &&
@@ -460,6 +542,16 @@ fun RecordEditDialog(
             amountCents != null && amountCents > 0 &&
                 selectedAccount != null && sourceIsPayer &&
                 selectedDebt != null && !amountHasError
+
+        RecordType.REFUND ->
+            amountCents != null && amountCents > 0 &&
+                selectedAccount != null &&
+                selectedAccount.type != AccountType.INVESTMENT &&
+                !amountHasError
+
+        RecordType.ADJUSTMENT ->
+            selectedAccount != null && targetBalanceCents != null &&
+                adjustmentTargetError == null
     }
 
     val errorMessage = uiState.errorMessage
@@ -587,6 +679,41 @@ fun RecordEditDialog(
                                             }
                                         }
 
+                                        RecordType.REFUND -> {
+                                            val cents = amountCents
+                                            if (cents != null && cents > 0) {
+                                                viewModel.save(
+                                                    RecordInput(
+                                                        semanticType = SemanticType.REFUND,
+                                                        accountId = accountId,
+                                                        amountCents = cents,
+                                                        subCategoryId = null,
+                                                        note = note,
+                                                        occurredAtEpoch = occurredAtEpoch,
+                                                        linkedExpenseGroupId =
+                                                            selectedExpenseGroupId,
+                                                    ),
+                                                )
+                                            }
+                                        }
+
+                                        RecordType.ADJUSTMENT -> {
+                                            val target = targetBalanceCents
+                                            if (target != null) {
+                                                viewModel.save(
+                                                    RecordInput(
+                                                        semanticType = SemanticType.ADJUSTMENT,
+                                                        accountId = accountId,
+                                                        amountCents = 0L,
+                                                        subCategoryId = null,
+                                                        note = note,
+                                                        occurredAtEpoch = occurredAtEpoch,
+                                                        targetBalanceCents = target,
+                                                    ),
+                                                )
+                                            }
+                                        }
+
                                         RecordType.EXPENSE, RecordType.INCOME -> {
                                             val cents = amountCents
                                             val subCategory = selectedSubCategory
@@ -662,6 +789,9 @@ fun RecordEditDialog(
                                             if (!type.isDebtSettlement) {
                                                 selectedDebtIssueGroupId = null
                                             }
+                                            if (type != RecordType.REFUND) {
+                                                selectedExpenseGroupId = null
+                                            }
                                             val options = subCategoriesFor(type)
                                             if (options.isNotEmpty()) {
                                                 selectedSubCategoryId = options.first().id
@@ -674,28 +804,54 @@ fun RecordEditDialog(
                                 }
                             }
 
-                            OutlinedTextField(
-                                value = amountText,
-                                onValueChange = { amountText = it },
-                                label = { Text(text = "金额（元）") },
-                                singleLine = true,
-                                enabled = !uiState.isSaving && !issueAmountLocked,
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Decimal,
-                                ),
-                                isError = amountHasError,
-                                supportingText = {
-                                    Text(
-                                        text = amountSupportText ?: "最多两位小数",
-                                        color = if (amountHasError) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            if (recordType == RecordType.ADJUSTMENT) {
+                                OutlinedTextField(
+                                    value = targetBalanceText,
+                                    onValueChange = { targetBalanceText = it },
+                                    label = { Text(text = "目标余额（元）") },
+                                    singleLine = true,
+                                    enabled = !uiState.isSaving,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                    ),
+                                    isError = adjustmentTargetError != null,
+                                    supportingText = {
+                                        Text(
+                                            text = adjustmentTargetError
+                                                ?: adjustmentSupportText,
+                                            color = if (adjustmentTargetError != null) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                OutlinedTextField(
+                                    value = amountText,
+                                    onValueChange = { amountText = it },
+                                    label = { Text(text = "金额（元）") },
+                                    singleLine = true,
+                                    enabled = !uiState.isSaving && !issueAmountLocked,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                    ),
+                                    isError = amountHasError,
+                                    supportingText = {
+                                        Text(
+                                            text = amountSupportText ?: "最多两位小数",
+                                            color = if (amountHasError) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
 
                             OutlinedButton(
                                 onClick = { timePickerStep = TIME_PICKER_DATE },
@@ -859,6 +1015,38 @@ fun RecordEditDialog(
                                     }
                                 }
 
+                                RecordType.REFUND -> {
+                                    DropdownField(
+                                        label = "入账账户",
+                                        selected = nonInvestmentAccounts.firstOrNull {
+                                            it.id == selectedAccountId
+                                        },
+                                        options = nonInvestmentAccounts,
+                                        optionLabel = { it.name },
+                                        onSelected = { selectedAccountId = it.id },
+                                        enabled = nonInvestmentAccounts.isNotEmpty() &&
+                                            !uiState.isSaving,
+                                    )
+
+                                    DropdownField(
+                                        label = "关联原支出（可选）",
+                                        selected = expenseOptions.firstOrNull {
+                                            it.groupId == selectedExpenseGroupId
+                                        },
+                                        options = expenseOptions,
+                                        optionLabel = { it.label },
+                                        onSelected = {
+                                            selectedExpenseGroupId = it.groupId
+                                        },
+                                        enabled = expenseOptions.isNotEmpty() &&
+                                            !uiState.isSaving,
+                                    )
+
+                                    if (!uiState.isLoading && nonInvestmentAccounts.isEmpty()) {
+                                        FieldError("需要至少一个借记卡/现金/信用卡账户")
+                                    }
+                                }
+
                                 RecordType.TRANSFER, RecordType.INVEST_TRANSFER -> {
                                     DropdownField(
                                         label = "转出账户",
@@ -952,6 +1140,24 @@ fun RecordEditDialog(
                                     )
 
                                     if (!uiState.isLoading && nonInvestmentAccounts.isEmpty()) {
+                                        FieldError("暂无可选账户，请先添加账户")
+                                    }
+                                }
+
+                                RecordType.ADJUSTMENT -> {
+                                    DropdownField(
+                                        label = "账户",
+                                        selected = accounts.firstOrNull {
+                                            it.id == selectedAccountId
+                                        },
+                                        options = accounts,
+                                        optionLabel = { it.name },
+                                        onSelected = { selectedAccountId = it.id },
+                                        enabled = accounts.isNotEmpty() &&
+                                            !uiState.isSaving,
+                                    )
+
+                                    if (!uiState.isLoading && accounts.isEmpty()) {
                                         FieldError("暂无可选账户，请先添加账户")
                                     }
                                 }

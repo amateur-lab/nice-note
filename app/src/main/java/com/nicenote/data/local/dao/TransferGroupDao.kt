@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.nicenote.data.local.entity.TransferGroupEntity
 import com.nicenote.data.local.model.InvestmentFlowRow
+import com.nicenote.data.local.model.RecentExpenseRow
 import com.nicenote.data.local.model.RecentRecordRow
 import com.nicenote.data.local.model.SemanticTotalRow
 import com.nicenote.data.local.model.SubCategoryExpenseRow
@@ -49,6 +50,28 @@ interface TransferGroupDao {
         """,
     )
     fun observeRecent(limit: Int): Flow<List<RecentRecordRow>>
+
+    /**
+     * 退款/报销表单的“关联原支出”下拉：最近 [limit] 条支出交易组（EXPENSE），
+     * 按发生时间倒序。
+     */
+    @Query(
+        """
+        SELECT g.id AS group_id,
+               g.occurred_at_epoch AS occurred_at_epoch,
+               MAX(e.amount_cents) AS amount_cents,
+               g.note AS note,
+               GROUP_CONCAT(DISTINCT a.name) AS account_names
+        FROM transfer_groups g
+        INNER JOIN ledger_entries e ON e.group_id = g.id
+        INNER JOIN accounts a ON a.id = e.account_id
+        WHERE g.semantic_type = 'EXPENSE'
+        GROUP BY g.id
+        ORDER BY g.occurred_at_epoch DESC, g.id DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeRecentExpenses(limit: Int): Flow<List<RecentExpenseRow>>
 
     /**
      * 月度收支汇总：按语义类型聚合 startEpoch（含）至 endEpoch（不含）内的收入、支出、退款金额。

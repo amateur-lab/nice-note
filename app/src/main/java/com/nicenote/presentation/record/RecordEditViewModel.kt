@@ -7,6 +7,7 @@ import com.nicenote.domain.exception.InsufficientBalanceException
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.Counterparty
 import com.nicenote.domain.model.DebtItem
+import com.nicenote.domain.model.RecentExpense
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.TradeSide
@@ -14,7 +15,9 @@ import com.nicenote.domain.usecase.DeleteRecordUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
 import com.nicenote.domain.usecase.GetCounterpartiesUseCase
 import com.nicenote.domain.usecase.GetOpenDebtsUseCase
+import com.nicenote.domain.usecase.GetRecentExpensesUseCase
 import com.nicenote.domain.usecase.GetRecordDetailUseCase
+import com.nicenote.domain.usecase.RecordAdjustmentUseCase
 import com.nicenote.domain.usecase.RecordCreditCardRepayUseCase
 import com.nicenote.domain.usecase.RecordDebtBorrowUseCase
 import com.nicenote.domain.usecase.RecordDebtLendUseCase
@@ -22,6 +25,7 @@ import com.nicenote.domain.usecase.RecordDebtReceiveUseCase
 import com.nicenote.domain.usecase.RecordDebtRepayUseCase
 import com.nicenote.domain.usecase.RecordInvestmentTradeUseCase
 import com.nicenote.domain.usecase.RecordInvestTransferUseCase
+import com.nicenote.domain.usecase.RecordRefundUseCase
 import com.nicenote.domain.usecase.RecordTransactionUseCase
 import com.nicenote.domain.usecase.RecordTransferUseCase
 import com.nicenote.domain.usecase.UpdateRecordUseCase
@@ -49,12 +53,17 @@ data class RecordInput(
     val dueDateEpoch: Long? = null,
     /** 收款/还款关联债务的 issue_group_id；借出/借入为 null。 */
     val debtIssueGroupId: String? = null,
+    /** 退款/报销可选关联的原支出交易组；其他类型为 null。 */
+    val linkedExpenseGroupId: String? = null,
+    /** 余额调整的目标余额；其他类型为 null。 */
+    val targetBalanceCents: Long? = null,
 )
 
 data class RecordEditUiState(
     val accounts: List<Account> = emptyList(),
     val counterparties: List<Counterparty> = emptyList(),
     val openDebts: List<DebtItem> = emptyList(),
+    val recentExpenses: List<RecentExpense> = emptyList(),
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
@@ -84,8 +93,11 @@ class RecordEditViewModel @Inject constructor(
     getAccounts: GetAccountsUseCase,
     getCounterparties: GetCounterpartiesUseCase,
     getOpenDebts: GetOpenDebtsUseCase,
+    getRecentExpenses: GetRecentExpensesUseCase,
     private val getRecordDetail: GetRecordDetailUseCase,
     private val recordTransaction: RecordTransactionUseCase,
+    private val recordRefund: RecordRefundUseCase,
+    private val recordAdjustment: RecordAdjustmentUseCase,
     private val recordCreditCardRepay: RecordCreditCardRepayUseCase,
     private val recordTransfer: RecordTransferUseCase,
     private val recordInvestTransfer: RecordInvestTransferUseCase,
@@ -122,6 +134,8 @@ class RecordEditViewModel @Inject constructor(
             isDetailLoading = detail is RecordDetailState.Loading,
             detailErrorMessage = (detail as? RecordDetailState.Failed)?.message,
         )
+    }.combine(getRecentExpenses()) { state, recentExpenses ->
+        state.copy(recentExpenses = recentExpenses)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -180,6 +194,9 @@ class RecordEditViewModel @Inject constructor(
                             "请选择要冲减的债务"
                         }
 
+                        SemanticType.REFUND -> input.linkedExpenseGroupId
+                        SemanticType.ADJUSTMENT -> null
+
                         // 切换类型时不沿用旧记录的关联组，避免把债务关联带到支出等类型上。
                         else -> if (input.semanticType == detail.semanticType) {
                             detail.linkedGroupId
@@ -201,6 +218,7 @@ class RecordEditViewModel @Inject constructor(
                         tradeSide = input.tradeSide,
                         counterpartyName = input.counterpartyName,
                         dueDateEpoch = input.dueDateEpoch,
+                        targetBalanceCents = input.targetBalanceCents,
                     )
                 } else {
                     when (input.semanticType) {
@@ -284,6 +302,23 @@ class RecordEditViewModel @Inject constructor(
                                 "请选择要冲减的债务"
                             },
                             amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                        )
+
+                        SemanticType.REFUND -> recordRefund(
+                            accountId = input.accountId,
+                            amountCents = input.amountCents,
+                            note = input.note,
+                            occurredAtEpoch = input.occurredAtEpoch,
+                            linkedExpenseGroupId = input.linkedExpenseGroupId,
+                        )
+
+                        SemanticType.ADJUSTMENT -> recordAdjustment(
+                            accountId = input.accountId,
+                            targetBalanceCents = requireNotNull(input.targetBalanceCents) {
+                                "请输入目标余额"
+                            },
                             note = input.note,
                             occurredAtEpoch = input.occurredAtEpoch,
                         )

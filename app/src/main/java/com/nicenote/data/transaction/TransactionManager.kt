@@ -15,6 +15,7 @@ import com.nicenote.data.local.entity.toEntity
 import com.nicenote.domain.exception.CreditLimitExceededException
 import com.nicenote.domain.exception.InsufficientBalanceException
 import com.nicenote.domain.model.AccountType
+import com.nicenote.domain.model.AdjustmentInput
 import com.nicenote.domain.model.DebtDirection
 import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.DebtStatus
@@ -37,6 +38,12 @@ import javax.inject.Singleton
  * - 收款/还款的 group.linkedGroupId 指向债务的 issue_group_id，冲减 settled_cents；
  * - 借贷只允许借记卡/现金账户，信用卡严格禁止参与；
  * - 已有后续收款/还款的借出/借入，禁止修改原借款金额或删除原记录。
+ *
+ * 退款/报销与余额调整：
+ * - REFUND 只允许入账到借记卡/现金/信用卡，单条 DEBIT 分录（信用卡为减少欠款），
+ *   可关联原支出交易组；
+ * - ADJUSTMENT 不接收调用方分录，由事务内按目标余额计算差额生成单条分录；
+ *   信用卡的 balance 表示欠款，欠款增加为 CREDIT、减少为 DEBIT，并受额度上限约束。
  */
 @Singleton
 class TransactionManager @Inject constructor(
@@ -52,14 +59,22 @@ class TransactionManager @Inject constructor(
         group: TransferGroup,
         entries: List<LedgerEntryDraft>,
         debtInput: DebtInput? = null,
+        adjustmentInput: AdjustmentInput? = null,
     ) {
         database.withTransaction {
-            validate(group, entries, debtInput)
+            val effectiveEntries = if (group.semanticType == SemanticType.ADJUSTMENT) {
+                listOf(buildAdjustmentEntry(group, entries, adjustmentInput))
+            } else {
+                require(adjustmentInput == null) { "仅余额调整需要提供目标余额" }
+                entries
+            }
+            validate(group, effectiveEntries, debtInput)
 
             // 必须先更新余额并回读新值，再构造分录，否则 balanceAfterCents 为旧值
-            val appliedEntries = entries.map { applyEntry(it) }
+            val appliedEntries = effectiveEntries.map { applyEntry(it) }
+            verifyAdjustmentTarget(group, appliedEntries, adjustmentInput)
             insertGroupAndEntries(group, appliedEntries)
-            applyNewDebt(group, entries, debtInput)
+            applyNewDebt(group, effectiveEntries, debtInput)
         }
     }
 
@@ -68,6 +83,7 @@ class TransactionManager @Inject constructor(
         newGroup: TransferGroup,
         newEntries: List<LedgerEntryDraft>,
         debtInput: DebtInput? = null,
+        adjustmentInput: AdjustmentInput? = null,
     ) {
         require(newGroup.id == oldGroupId) { "修改交易组时 id 必须保持不变" }
         database.withTransaction {
@@ -117,10 +133,17 @@ class TransactionManager @Inject constructor(
             // 3. 删除旧交易组及其分录
             ledgerEntryDao.deleteByGroupId(oldGroupId)
             transferGroupDao.deleteById(oldGroupId)
-            // 4. 此时旧影响已完全回滚，再校验新数据
-            validate(newGroup, newEntries, debtInput)
+            // 4. 此时旧影响已完全回滚，再按目标余额计算余额调整差额并校验新数据
+            val effectiveEntries = if (newGroup.semanticType == SemanticType.ADJUSTMENT) {
+                listOf(buildAdjustmentEntry(newGroup, newEntries, adjustmentInput))
+            } else {
+                require(adjustmentInput == null) { "仅余额调整需要提供目标余额" }
+                newEntries
+            }
+            validate(newGroup, effectiveEntries, debtInput)
             // 5. 应用新分录并写入
-            val appliedEntries = newEntries.map { applyEntry(it) }
+            val appliedEntries = effectiveEntries.map { applyEntry(it) }
+            verifyAdjustmentTarget(newGroup, appliedEntries, adjustmentInput)
             insertGroupAndEntries(newGroup, appliedEntries)
 
             // 6. 按新交易组重建/调整债务
@@ -140,13 +163,13 @@ class TransactionManager @Inject constructor(
                         updateIssueDebt(
                             oldDebt = oldIssueDebt!!,
                             group = newGroup,
-                            amountCents = newEntries.single().amountCents,
+                            amountCents = effectiveEntries.single().amountCents,
                             debtInput = requiredInput,
                         )
                     } else {
                         createIssueDebt(
                             group = newGroup,
-                            amountCents = newEntries.single().amountCents,
+                            amountCents = effectiveEntries.single().amountCents,
                             debtInput = requiredInput,
                         )
                     }
@@ -155,7 +178,7 @@ class TransactionManager @Inject constructor(
                 SemanticType.DEBT_RECEIVE,
                 SemanticType.DEBT_REPAY -> settleDebt(
                     group = newGroup,
-                    amountCents = newEntries.single().amountCents,
+                    amountCents = effectiveEntries.single().amountCents,
                 )
 
                 else -> Unit
@@ -251,12 +274,83 @@ class TransactionManager @Inject constructor(
                 require(account.type == AccountType.INVESTMENT) { "投资交易账户必须是投资账户" }
             }
 
+            SemanticType.REFUND -> {
+                require(entries.size == 1) { "退款/报销只生成一条分录" }
+                val entry = entries.single()
+                require(entry.direction == EntryDirection.DEBIT) {
+                    "退款/报销必须是入账账户增加或信用卡欠款减少"
+                }
+                val account = requireAccount(entry.accountId)
+                // 退款可能原路退回信用卡：DEBIT 会减少欠款并恢复剩余额度。
+                require(account.type != AccountType.INVESTMENT) {
+                    "退款/报销只能入账到借记卡、现金或信用卡"
+                }
+            }
+
+            SemanticType.ADJUSTMENT ->
+                require(entries.size == 1) { "余额调整只生成一条分录" }
+
             SemanticType.DEBT_LEND,
             SemanticType.DEBT_BORROW,
             SemanticType.DEBT_RECEIVE,
             SemanticType.DEBT_REPAY -> validateDebtGroup(group, entries, debtInput)
 
             else -> Unit
+        }
+    }
+
+    /**
+     * 余额调整：以事务内当前余额为基准计算差额，生成唯一分录。
+     * 信用卡的 balance 表示当前欠款：目标欠款增加生成 CREDIT，减少生成 DEBIT；
+     * 欠款增加受信用卡额度上限约束。
+     * 修改交易组时，本方法在旧分录回滚之后调用，因此对账基准是调整前余额。
+     */
+    private suspend fun buildAdjustmentEntry(
+        group: TransferGroup,
+        entries: List<LedgerEntryDraft>,
+        adjustmentInput: AdjustmentInput?,
+    ): LedgerEntryDraft {
+        require(group.linkedGroupId == null) { "余额调整不能关联其他交易组" }
+        require(entries.isEmpty()) { "余额调整的分录由系统根据差额自动生成" }
+        val input = requireNotNull(adjustmentInput) { "余额调整必须提供目标余额" }
+        require(input.targetBalanceCents >= 0) { "目标余额不能小于 0" }
+
+        val account = requireAccount(input.accountId)
+        val delta = input.targetBalanceCents - account.balanceCents
+        require(delta != 0L) { "目标余额与当前余额相同，无需调整" }
+
+        val isCredit = account.type == AccountType.CREDIT
+        if (isCredit && delta > 0) {
+            val limit = requireNotNull(account.creditLimitCents) { "信用卡未设置额度" }
+            require(input.targetBalanceCents <= limit) {
+                "调整后的欠款不能超过信用卡额度"
+            }
+        }
+        val direction = when {
+            isCredit && delta > 0 -> EntryDirection.CREDIT
+            isCredit -> EntryDirection.DEBIT
+            delta > 0 -> EntryDirection.DEBIT
+            else -> EntryDirection.CREDIT
+        }
+        return LedgerEntryDraft(
+            accountId = account.id,
+            direction = direction,
+            amountCents = if (delta > 0) delta else -delta,
+        )
+    }
+
+    /**
+     * 余额调整的方向与目标余额是一体两面，写入后必须精确落在目标值上。
+     */
+    private fun verifyAdjustmentTarget(
+        group: TransferGroup,
+        appliedEntries: List<AppliedEntry>,
+        adjustmentInput: AdjustmentInput?,
+    ) {
+        if (group.semanticType != SemanticType.ADJUSTMENT) return
+        val target = requireNotNull(adjustmentInput) { "余额调整必须提供目标余额" }
+        check(appliedEntries.single().balanceAfterCents == target.targetBalanceCents) {
+            "余额调整结果与目标余额不一致"
         }
     }
 

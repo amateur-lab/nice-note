@@ -1,5 +1,6 @@
 package com.nicenote.domain.usecase
 
+import com.nicenote.domain.model.AdjustmentInput
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.EntryDirection
@@ -33,8 +34,12 @@ class UpdateRecordUseCase @Inject constructor(
         tradeSide: TradeSide? = null,
         counterpartyName: String? = null,
         dueDateEpoch: Long? = null,
+        targetBalanceCents: Long? = null,
     ) {
-        require(amountCents > 0) { "金额必须大于 0" }
+        // 余额调整不直接输入金额，金额与分录方向由事务内按目标余额差额生成。
+        if (semanticType != SemanticType.ADJUSTMENT) {
+            require(amountCents > 0) { "金额必须大于 0" }
+        }
 
         val category = when (semanticType) {
             SemanticType.EXPENSE -> Category.EXPENSE
@@ -47,7 +52,8 @@ class UpdateRecordUseCase @Inject constructor(
             SemanticType.DEBT_BORROW -> Category.DEBT_BORROW
             SemanticType.DEBT_RECEIVE -> Category.DEBT_RECEIVE
             SemanticType.DEBT_REPAY -> Category.DEBT_REPAY
-            else -> throw IllegalArgumentException("暂不支持修改该类型记录")
+            SemanticType.REFUND -> Category.REFUND
+            SemanticType.ADJUSTMENT -> Category.ADJUSTMENT
         }
 
         val isDebtIssue = semanticType == SemanticType.DEBT_LEND ||
@@ -57,6 +63,8 @@ class UpdateRecordUseCase @Inject constructor(
         val effectiveLinkedGroupId = when {
             isDebtSettlement -> requireNotNull(linkedGroupId) { "请选择要冲减的债务" }
             isDebtIssue -> null
+            semanticType == SemanticType.REFUND -> linkedGroupId?.takeIf { it.isNotBlank() }
+            semanticType == SemanticType.ADJUSTMENT -> null
             else -> linkedGroupId
         }
         val debtInput = if (isDebtIssue) {
@@ -66,6 +74,13 @@ class UpdateRecordUseCase @Inject constructor(
                 }) { "请输入往来对象" },
                 dueDateEpoch = requireNotNull(dueDateEpoch) { "请选择约定还款日" },
             )
+        } else {
+            null
+        }
+        val adjustmentInput = if (semanticType == SemanticType.ADJUSTMENT) {
+            val target = requireNotNull(targetBalanceCents) { "请输入目标余额" }
+            require(target >= 0) { "目标余额不能小于 0" }
+            AdjustmentInput(accountId = accountId, targetBalanceCents = target)
         } else {
             null
         }
@@ -138,6 +153,17 @@ class UpdateRecordUseCase @Inject constructor(
                 ),
             )
 
+            SemanticType.REFUND -> listOf(
+                LedgerEntryDraft(
+                    accountId = accountId,
+                    direction = EntryDirection.DEBIT,
+                    amountCents = amountCents,
+                ),
+            )
+
+            // 余额调整的分录由 TransactionManager 在事务内按目标余额差额生成。
+            SemanticType.ADJUSTMENT -> emptyList()
+
             else -> listOf(
                 LedgerEntryDraft(
                     accountId = accountId,
@@ -166,6 +192,7 @@ class UpdateRecordUseCase @Inject constructor(
             ),
             entries = entries,
             debtInput = debtInput,
+            adjustmentInput = adjustmentInput,
         )
     }
 }

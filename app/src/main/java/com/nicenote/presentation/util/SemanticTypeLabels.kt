@@ -11,7 +11,7 @@ fun SemanticType.displayName(): String = when (this) {
     SemanticType.DEBT_RECEIVE -> "收款"
     SemanticType.DEBT_REPAY -> "还款"
     SemanticType.CREDIT_CARD_REPAY -> "信用卡还款"
-    SemanticType.REFUND -> "退款"
+    SemanticType.REFUND -> "退款/报销"
     SemanticType.INVEST_TRANSFER -> "投资划转"
     SemanticType.INVEST_TRADE -> "投资交易"
     SemanticType.ADJUSTMENT -> "余额调整"

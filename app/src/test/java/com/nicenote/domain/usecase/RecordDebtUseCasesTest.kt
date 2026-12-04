@@ -1,9 +1,11 @@
 package com.nicenote.domain.usecase
 
+import com.nicenote.domain.model.AdjustmentInput
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.LedgerEntryDraft
+import com.nicenote.domain.model.RecentExpense
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
@@ -191,6 +193,7 @@ class RecordDebtUseCasesTest {
             group: TransferGroup,
             entries: List<LedgerEntryDraft>,
             debtInput: DebtInput?,
+            adjustmentInput: AdjustmentInput?,
         ) {
             recordedGroup = group
             recordedEntries = entries
@@ -202,6 +205,7 @@ class RecordDebtUseCasesTest {
             newGroup: TransferGroup,
             entries: List<LedgerEntryDraft>,
             debtInput: DebtInput?,
+            adjustmentInput: AdjustmentInput?,
         ) {
             updatedGroup = newGroup
             updatedEntries = entries
@@ -214,5 +218,8 @@ class RecordDebtUseCasesTest {
 
         override fun observeRecentRecords(limit: Int): Flow<List<RecentRecord>> =
             flowOf(emptyList<RecentRecord>())
+
+        override fun observeRecentExpenses(limit: Int): Flow<List<RecentExpense>> =
+            flowOf(emptyList<RecentExpense>())
     }
 }

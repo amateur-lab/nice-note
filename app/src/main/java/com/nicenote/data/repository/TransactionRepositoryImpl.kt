@@ -7,9 +7,11 @@ import com.nicenote.data.local.dao.TransferGroupDao
 import com.nicenote.data.local.entity.toDomain
 import com.nicenote.data.local.entity.toItem
 import com.nicenote.data.transaction.TransactionManager
+import com.nicenote.domain.model.AdjustmentInput
 import com.nicenote.domain.model.DebtInput
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.LedgerEntryDraft
+import com.nicenote.domain.model.RecentExpense
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
@@ -32,8 +34,9 @@ class TransactionRepositoryImpl @Inject constructor(
         group: TransferGroup,
         entries: List<LedgerEntryDraft>,
         debtInput: DebtInput?,
+        adjustmentInput: AdjustmentInput?,
     ) {
-        transactionManager.recordGroup(group, entries, debtInput)
+        transactionManager.recordGroup(group, entries, debtInput, adjustmentInput)
     }
 
     override suspend fun updateGroup(
@@ -41,8 +44,15 @@ class TransactionRepositoryImpl @Inject constructor(
         newGroup: TransferGroup,
         entries: List<LedgerEntryDraft>,
         debtInput: DebtInput?,
+        adjustmentInput: AdjustmentInput?,
     ) {
-        transactionManager.updateGroup(oldGroupId, newGroup, entries, debtInput)
+        transactionManager.updateGroup(
+            oldGroupId,
+            newGroup,
+            entries,
+            debtInput,
+            adjustmentInput,
+        )
     }
 
     override suspend fun deleteGroup(groupId: String) {
@@ -73,7 +83,9 @@ class TransactionRepositoryImpl @Inject constructor(
             SemanticType.DEBT_LEND,
             SemanticType.DEBT_BORROW,
             SemanticType.DEBT_RECEIVE,
-            SemanticType.DEBT_REPAY -> {
+            SemanticType.DEBT_REPAY,
+            SemanticType.REFUND,
+            SemanticType.ADJUSTMENT -> {
                 val entry = entries.singleOrNull() ?: return null
                 entry.accountId to null
             }
@@ -87,6 +99,13 @@ class TransactionRepositoryImpl @Inject constructor(
                 EntryDirection.CREDIT -> TradeSide.BUY
                 EntryDirection.DEBIT -> TradeSide.SELL
             }
+        } else {
+            null
+        }
+
+        // 余额调整的单条分录写入后的余额即为目标余额（信用卡为调整后欠款）。
+        val targetBalanceCents = if (group.semanticType == SemanticType.ADJUSTMENT) {
+            entries.single().balanceAfterCents
         } else {
             null
         }
@@ -126,8 +145,25 @@ class TransactionRepositoryImpl @Inject constructor(
             counterpartyName = counterparty?.name,
             dueDateEpoch = debtEntity?.dueDateEpoch,
             linkedDebt = linkedDebt,
+            targetBalanceCents = targetBalanceCents,
         )
     }
+
+    override fun observeRecentExpenses(limit: Int): Flow<List<RecentExpense>> =
+        transferGroupDao.observeRecentExpenses(limit).map { rows ->
+            rows.map { row ->
+                RecentExpense(
+                    groupId = row.groupId,
+                    occurredAtEpoch = row.occurredAtEpoch,
+                    amountCents = row.amountCents,
+                    note = row.note,
+                    accountNames = row.accountNames
+                        .split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() },
+                )
+            }
+        }
 
     override fun observeRecentRecords(limit: Int): Flow<List<RecentRecord>> =
         transferGroupDao.observeRecent(limit).map { rows ->
