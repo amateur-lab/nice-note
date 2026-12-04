@@ -12,5 +12,4 @@ data class RecentRecord(
     val occurredAtEpoch: Long,
     val amountCents: Long,
     val accountNames: List<String>,
-    val tradeSymbol: String? = null,
 )

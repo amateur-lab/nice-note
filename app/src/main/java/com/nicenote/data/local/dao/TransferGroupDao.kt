@@ -37,12 +37,10 @@ interface TransferGroupDao {
                g.note AS note,
                g.occurred_at_epoch AS occurred_at_epoch,
                MAX(e.amount_cents) AS amount_cents,
-               GROUP_CONCAT(DISTINCT a.name) AS account_names,
-               MAX(t.symbol) AS trade_symbol
+               GROUP_CONCAT(DISTINCT a.name) AS account_names
         FROM transfer_groups g
         INNER JOIN ledger_entries e ON e.group_id = g.id
         INNER JOIN accounts a ON a.id = e.account_id
-        LEFT JOIN investment_trades t ON t.group_id = g.id
         GROUP BY g.id
         ORDER BY g.occurred_at_epoch DESC, g.id DESC
         LIMIT :limit

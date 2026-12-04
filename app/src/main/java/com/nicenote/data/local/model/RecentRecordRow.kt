@@ -17,5 +17,4 @@ data class RecentRecordRow(
     @ColumnInfo(name = "occurred_at_epoch") val occurredAtEpoch: Long,
     @ColumnInfo(name = "amount_cents") val amountCents: Long,
     @ColumnInfo(name = "account_names") val accountNames: String,
-    @ColumnInfo(name = "trade_symbol") val tradeSymbol: String?,
 )

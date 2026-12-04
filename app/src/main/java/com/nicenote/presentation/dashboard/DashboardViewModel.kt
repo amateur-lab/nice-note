@@ -70,11 +70,11 @@ class DashboardViewModel @Inject constructor(
 }
 
 private fun DashboardData.toUiState(): DashboardUiState {
-    // 总资产 = 借记卡 + 现金 + 投资账户现金 + 投资持仓市值；总负债 = 信用卡当前欠款。
+    // 总资产 = 借记卡 + 现金 + 投资账户现金；总负债 = 信用卡当前欠款。
     // 借入债务尚未建模，待对应切片接入后扩展。
     val totalAssetsCents = accounts
         .filter { it.type != AccountType.CREDIT }
-        .sumOf { it.balanceCents } + investmentMarketValueCents
+        .sumOf { it.balanceCents }
     val totalLiabilitiesCents = accounts
         .filter { it.type == AccountType.CREDIT }
         .sumOf { it.balanceCents }

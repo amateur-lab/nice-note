@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.exception.CreditLimitExceededException
 import com.nicenote.domain.exception.InsufficientBalanceException
-import com.nicenote.domain.exception.InsufficientHoldingException
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
@@ -37,10 +36,7 @@ data class RecordInput(
     val note: String,
     val occurredAtEpoch: Long,
     val targetAccountId: String? = null,
-    val tradeSymbol: String? = null,
     val tradeSide: TradeSide? = null,
-    val quantityMilli: Long? = null,
-    val unitPriceCents: Long? = null,
 )
 
 data class RecordEditUiState(
@@ -165,10 +161,7 @@ class RecordEditViewModel @Inject constructor(
                         projectId = detail.projectId,
                         linkedGroupId = detail.linkedGroupId,
                         note = input.note,
-                        tradeSymbol = input.tradeSymbol,
                         tradeSide = input.tradeSide,
-                        quantityMilli = input.quantityMilli,
-                        unitPriceCents = input.unitPriceCents,
                     )
                 } else {
                     when (input.semanticType) {
@@ -204,16 +197,8 @@ class RecordEditViewModel @Inject constructor(
 
                         SemanticType.INVEST_TRADE -> recordInvestmentTrade(
                             accountId = input.accountId,
-                            symbol = requireNotNull(input.tradeSymbol) {
-                                "请填写标的名称/代码"
-                            },
                             side = requireNotNull(input.tradeSide) { "请选择买卖方向" },
-                            quantityMilli = requireNotNull(input.quantityMilli) {
-                                "请填写数量"
-                            },
-                            unitPriceCents = requireNotNull(input.unitPriceCents) {
-                                "请填写单价"
-                            },
+                            amountCents = input.amountCents,
                             note = input.note,
                             occurredAtEpoch = input.occurredAtEpoch,
                         )
@@ -236,10 +221,6 @@ class RecordEditViewModel @Inject constructor(
             } catch (e: CreditLimitExceededException) {
                 actionState.update {
                     it.copy(isSaving = false, errorMessage = e.message ?: "信用卡额度不足")
-                }
-            } catch (e: InsufficientHoldingException) {
-                actionState.update {
-                    it.copy(isSaving = false, errorMessage = e.message ?: "持仓数量不足")
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -272,13 +253,6 @@ class RecordEditViewModel @Inject constructor(
             } catch (e: CreditLimitExceededException) {
                 actionState.update {
                     it.copy(isSaving = false, errorMessage = e.message ?: "信用卡额度不足，无法删除")
-                }
-            } catch (e: InsufficientHoldingException) {
-                actionState.update {
-                    it.copy(
-                        isSaving = false,
-                        errorMessage = e.message ?: "持仓数量不足，无法删除",
-                    )
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -202,7 +202,6 @@ private fun RecentRecordRow(
     onClick: () -> Unit,
 ) {
     val subtitle = buildList {
-        record.tradeSymbol?.let { add(it) }
         addAll(record.accountNames)
         subCategoryLabel(record.subCategoryId)?.let { add(it) }
     }.joinToString(" · ")

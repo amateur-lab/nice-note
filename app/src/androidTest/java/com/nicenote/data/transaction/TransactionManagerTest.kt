@@ -8,14 +8,11 @@ import com.nicenote.data.local.NiceNoteDatabase
 import com.nicenote.data.local.entity.AccountEntity
 import com.nicenote.domain.exception.CreditLimitExceededException
 import com.nicenote.domain.exception.InsufficientBalanceException
-import com.nicenote.domain.exception.InsufficientHoldingException
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.EntryDirection
-import com.nicenote.domain.model.InvestmentTradeDraft
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.SemanticType
-import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.model.TransferGroup
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -44,8 +41,6 @@ class TransactionManagerTest {
             accountDao = database.accountDao(),
             transferGroupDao = database.transferGroupDao(),
             ledgerEntryDao = database.ledgerEntryDao(),
-            investmentPositionDao = database.investmentPositionDao(),
-            investmentTradeDao = database.investmentTradeDao(),
         )
     }
 
@@ -479,11 +474,10 @@ class TransactionManagerTest {
         assertEquals(8_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
         assertEquals(3_000L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
         assertEquals(2, database.ledgerEntryDao().getByGroupId(group.id).size)
-        assertEquals(0, database.investmentPositionDao().count())
     }
 
     @Test
-    fun recordInvestBuy_deductsCashAndCreatesPositionAndTrade() = runBlocking {
+    fun recordInvestBuy_deductsCashWithSingleCreditEntry() = runBlocking {
         insertInvestmentAccount(balanceCents = 10_000L)
         val group = groupOf(
             id = "tg-invest-buy",
@@ -497,29 +491,41 @@ class TransactionManagerTest {
             entries = listOf(
                 LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.CREDIT, 1_000L),
             ),
-            positionTrade = InvestmentTradeDraft(
-                accountId = INVESTMENT_ACCOUNT_ID,
-                symbol = "BYD",
-                side = TradeSide.BUY,
-                quantityMilli = 1_000L,
-                unitPriceCents = 1_000L,
-                amountCents = 1_000L,
-            ),
         )
 
         assertEquals(9_000L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
-        val position = database.investmentPositionDao()
-            .getByAccountAndSymbol(INVESTMENT_ACCOUNT_ID, "BYD")
-        assertNotNull(position)
-        assertEquals(1_000L, position?.quantityMilli)
-        assertEquals(1_000L, position?.costCents)
-        assertEquals(1_000L, position?.marketValueCents)
-        assertEquals(0L, position?.realizedPnlCents)
-        assertEquals(1, database.investmentTradeDao().count())
+        val entry = database.ledgerEntryDao().getByGroupId(group.id).single()
+        assertEquals(EntryDirection.CREDIT, entry.direction)
+        assertEquals(1_000L, entry.amountCents)
+        assertEquals(9_000L, entry.balanceAfterCents)
     }
 
     @Test
-    fun recordInvestBuy_insufficientCash_rollsBackPosition() = runBlocking {
+    fun recordInvestSell_addsCashWithSingleDebitEntry() = runBlocking {
+        insertInvestmentAccount(balanceCents = 10_000L)
+        val group = groupOf(
+            id = "tg-invest-sell",
+            occurredAtEpoch = 23_500L,
+            semanticType = SemanticType.INVEST_TRADE,
+            category = Category.INVEST_TRADE,
+        )
+
+        transactionManager.recordGroup(
+            group = group,
+            entries = listOf(
+                LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.DEBIT, 1_500L),
+            ),
+        )
+
+        assertEquals(11_500L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
+        val entry = database.ledgerEntryDao().getByGroupId(group.id).single()
+        assertEquals(EntryDirection.DEBIT, entry.direction)
+        assertEquals(1_500L, entry.amountCents)
+        assertEquals(11_500L, entry.balanceAfterCents)
+    }
+
+    @Test
+    fun recordInvestBuy_insufficientCash_rollsBack() = runBlocking {
         insertInvestmentAccount(balanceCents = 500L)
         val group = groupOf(
             id = "tg-invest-buy-fail",
@@ -534,14 +540,6 @@ class TransactionManagerTest {
                 entries = listOf(
                     LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.CREDIT, 1_000L),
                 ),
-                positionTrade = InvestmentTradeDraft(
-                    accountId = INVESTMENT_ACCOUNT_ID,
-                    symbol = "BYD",
-                    side = TradeSide.BUY,
-                    quantityMilli = 1_000L,
-                    unitPriceCents = 1_000L,
-                    amountCents = 1_000L,
-                ),
             )
             fail("现金不足时应抛出 InsufficientBalanceException")
         } catch (_: InsufficientBalanceException) {
@@ -549,231 +547,8 @@ class TransactionManagerTest {
         }
 
         assertEquals(500L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
-        assertEquals(0, database.investmentPositionDao().count())
-        assertEquals(0, database.investmentTradeDao().count())
         assertEquals(0, database.transferGroupDao().count())
-    }
-
-    @Test
-    fun recordInvestSell_realizesPnlUsingWeightedAverageCost() = runBlocking {
-        insertInvestmentAccount(balanceCents = 10_000L)
-        recordBuy(groupId = "tg-buy-1", epoch = 25_000L)
-        val sellGroup = groupOf(
-            id = "tg-sell-1",
-            occurredAtEpoch = 26_000L,
-            semanticType = SemanticType.INVEST_TRADE,
-            category = Category.INVEST_TRADE,
-        )
-
-        // 买入后：现金 9_000，持仓 1_000 股、成本 1_000
-        // 卖出 500 股得 1_500；卖出成本 = 1_000 × 500 / 1_000 = 500，已实现盈亏 1_000
-        transactionManager.recordGroup(
-            group = sellGroup,
-            entries = listOf(
-                LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.DEBIT, 1_500L),
-            ),
-            positionTrade = InvestmentTradeDraft(
-                accountId = INVESTMENT_ACCOUNT_ID,
-                symbol = "BYD",
-                side = TradeSide.SELL,
-                quantityMilli = 500L,
-                unitPriceCents = 3_000L,
-                amountCents = 1_500L,
-            ),
-        )
-
-        assertEquals(10_500L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
-        val position = database.investmentPositionDao()
-            .getByAccountAndSymbol(INVESTMENT_ACCOUNT_ID, "BYD")
-        assertEquals(500L, position?.quantityMilli)
-        assertEquals(500L, position?.costCents)
-        assertEquals(1_000L, position?.realizedPnlCents)
-        val sellTrade = database.investmentTradeDao().getByGroupId(sellGroup.id)
-        assertEquals(500L, sellTrade?.costBasisCents)
-        assertEquals(1_000L, sellTrade?.realizedPnlCents)
-    }
-
-    @Test
-    fun recordInvestSell_exceedingHolding_rollsBack() = runBlocking {
-        insertInvestmentAccount(balanceCents = 10_000L)
-        recordBuy(groupId = "tg-buy-2", epoch = 27_000L)
-        val sellGroup = groupOf(
-            id = "tg-sell-2",
-            occurredAtEpoch = 28_000L,
-            semanticType = SemanticType.INVEST_TRADE,
-            category = Category.INVEST_TRADE,
-        )
-
-        try {
-            transactionManager.recordGroup(
-                group = sellGroup,
-                entries = listOf(
-                    LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.DEBIT, 4_500L),
-                ),
-                positionTrade = InvestmentTradeDraft(
-                    accountId = INVESTMENT_ACCOUNT_ID,
-                    symbol = "BYD",
-                    side = TradeSide.SELL,
-                    quantityMilli = 1_500L,
-                    unitPriceCents = 3_000L,
-                    amountCents = 4_500L,
-                ),
-            )
-            fail("卖出数量超过持仓时应抛出 InsufficientHoldingException")
-        } catch (_: InsufficientHoldingException) {
-            // 预期异常
-        }
-
-        assertEquals(9_000L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
-        assertEquals(1, database.transferGroupDao().count())
-        assertEquals(1, database.investmentTradeDao().count())
-        val position = database.investmentPositionDao()
-            .getByAccountAndSymbol(INVESTMENT_ACCOUNT_ID, "BYD")
-        assertEquals(1_000L, position?.quantityMilli)
-        assertEquals(1_000L, position?.costCents)
-    }
-
-    @Test
-    fun deleteInvestSell_restoresCashAndPosition() = runBlocking {
-        insertInvestmentAccount(balanceCents = 10_000L)
-        recordBuy(groupId = "tg-buy-3", epoch = 29_000L)
-        val sellGroup = groupOf(
-            id = "tg-sell-3",
-            occurredAtEpoch = 30_000L,
-            semanticType = SemanticType.INVEST_TRADE,
-            category = Category.INVEST_TRADE,
-        )
-        transactionManager.recordGroup(
-            group = sellGroup,
-            entries = listOf(
-                LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.DEBIT, 1_500L),
-            ),
-            positionTrade = InvestmentTradeDraft(
-                accountId = INVESTMENT_ACCOUNT_ID,
-                symbol = "BYD",
-                side = TradeSide.SELL,
-                quantityMilli = 500L,
-                unitPriceCents = 3_000L,
-                amountCents = 1_500L,
-            ),
-        )
-
-        transactionManager.deleteGroup(sellGroup.id)
-
-        assertEquals(9_000L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
-        val position = database.investmentPositionDao()
-            .getByAccountAndSymbol(INVESTMENT_ACCOUNT_ID, "BYD")
-        assertEquals(1_000L, position?.quantityMilli)
-        assertEquals(1_000L, position?.costCents)
-        assertEquals(0L, position?.realizedPnlCents)
-        assertEquals(1, database.investmentTradeDao().count())
-        assertEquals(1, database.transferGroupDao().count())
-    }
-
-    @Test
-    fun updateInvestBuy_recomputesCashAndPosition() = runBlocking {
-        insertInvestmentAccount(balanceCents = 10_000L)
-        recordBuy(groupId = "tg-buy-update", epoch = 31_000L)
-        val group = database.transferGroupDao().getById("tg-buy-update")!!
-            .let { entity ->
-                TransferGroup(
-                    id = entity.id,
-                    timestampText = entity.timestampText,
-                    occurredAtEpoch = entity.occurredAtEpoch,
-                    semanticType = entity.semanticType,
-                    category = entity.category,
-                    subCategoryId = entity.subCategoryId,
-                    projectId = entity.projectId,
-                    note = entity.note,
-                    linkedGroupId = entity.linkedGroupId,
-                )
-            }
-
-        transactionManager.updateGroup(
-            oldGroupId = group.id,
-            newGroup = group,
-            newEntries = listOf(
-                LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.CREDIT, 2_000L),
-            ),
-            positionTrade = InvestmentTradeDraft(
-                accountId = INVESTMENT_ACCOUNT_ID,
-                symbol = "BYD",
-                side = TradeSide.BUY,
-                quantityMilli = 2_000L,
-                unitPriceCents = 1_000L,
-                amountCents = 2_000L,
-            ),
-        )
-
-        assertEquals(8_000L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
-        val position = database.investmentPositionDao()
-            .getByAccountAndSymbol(INVESTMENT_ACCOUNT_ID, "BYD")
-        assertEquals(2_000L, position?.quantityMilli)
-        assertEquals(2_000L, position?.costCents)
-        assertEquals(1, database.investmentTradeDao().count())
-    }
-
-    @Test
-    fun deleteInvestBuy_referencedBySell_isRejected() = runBlocking {
-        insertInvestmentAccount(balanceCents = 10_000L)
-        recordBuy(groupId = "tg-buy-4", epoch = 32_000L)
-        val sellGroup = groupOf(
-            id = "tg-sell-4",
-            occurredAtEpoch = 33_000L,
-            semanticType = SemanticType.INVEST_TRADE,
-            category = Category.INVEST_TRADE,
-        )
-        transactionManager.recordGroup(
-            group = sellGroup,
-            entries = listOf(
-                LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.DEBIT, 1_500L),
-            ),
-            positionTrade = InvestmentTradeDraft(
-                accountId = INVESTMENT_ACCOUNT_ID,
-                symbol = "BYD",
-                side = TradeSide.SELL,
-                quantityMilli = 500L,
-                unitPriceCents = 3_000L,
-                amountCents = 1_500L,
-            ),
-        )
-
-        try {
-            transactionManager.deleteGroup("tg-buy-4")
-            fail("删除被后续卖出引用的买入记录时应拒绝")
-        } catch (_: InsufficientHoldingException) {
-            // 预期异常
-        }
-
-        assertEquals(10_500L, database.accountDao().getById(INVESTMENT_ACCOUNT_ID)?.balanceCents)
-        assertEquals(2, database.transferGroupDao().count())
-        assertEquals(2, database.investmentTradeDao().count())
-        val position = database.investmentPositionDao()
-            .getByAccountAndSymbol(INVESTMENT_ACCOUNT_ID, "BYD")
-        assertEquals(500L, position?.quantityMilli)
-        assertEquals(500L, position?.costCents)
-    }
-
-    private suspend fun recordBuy(groupId: String, epoch: Long) {
-        transactionManager.recordGroup(
-            group = groupOf(
-                id = groupId,
-                occurredAtEpoch = epoch,
-                semanticType = SemanticType.INVEST_TRADE,
-                category = Category.INVEST_TRADE,
-            ),
-            entries = listOf(
-                LedgerEntryDraft(INVESTMENT_ACCOUNT_ID, EntryDirection.CREDIT, 1_000L),
-            ),
-            positionTrade = InvestmentTradeDraft(
-                accountId = INVESTMENT_ACCOUNT_ID,
-                symbol = "BYD",
-                side = TradeSide.BUY,
-                quantityMilli = 1_000L,
-                unitPriceCents = 1_000L,
-                amountCents = 1_000L,
-            ),
-        )
+        assertEquals(0, database.ledgerEntryDao().count())
     }
 
     private suspend fun insertSecondDebitAccount(balanceCents: Long) {

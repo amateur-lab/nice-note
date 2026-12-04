@@ -2,21 +2,19 @@ package com.nicenote.domain.usecase
 
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.EntryDirection
-import com.nicenote.domain.model.InvestmentTradeDraft
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.SemanticType
 import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.model.TransferGroup
 import com.nicenote.domain.repository.TransactionRepository
 import com.nicenote.domain.util.TransferGroupIdGenerator
-import com.nicenote.domain.util.calculateTradeAmountCents
 import javax.inject.Inject
 
 /**
- * 投资交易（INVEST_TRADE）：
- * - 成交金额由数量 × 单价计算并向下取整到分，用户不可单独编辑；
- * - 只对投资账户现金生成一条分录（买入 CREDIT 减少现金，卖出 DEBIT 增加现金）；
- * - 标的、数量、单价、成本与已实现盈亏写入 investment_trades，持仓由明细重算。
+ * 投资交易（INVEST_TRADE）：只记录投资账户的现金流进出。
+ * - 买入：投资账户 CREDIT，现金减少；
+ * - 卖出：投资账户 DEBIT，现金增加。
+ * 不维护标的、数量、成本或盈亏；修改/删除走通用交易组回滚逻辑。
  */
 class RecordInvestmentTradeUseCase @Inject constructor(
     private val transactionRepository: TransactionRepository,
@@ -24,20 +22,12 @@ class RecordInvestmentTradeUseCase @Inject constructor(
 
     suspend operator fun invoke(
         accountId: String,
-        symbol: String,
         side: TradeSide,
-        quantityMilli: Long,
-        unitPriceCents: Long,
+        amountCents: Long,
         note: String,
         occurredAtEpoch: Long,
     ) {
-        val trimmedSymbol = symbol.trim()
-        require(trimmedSymbol.isNotEmpty()) { "请填写标的名称/代码" }
-        require(quantityMilli > 0) { "数量必须大于 0" }
-        require(unitPriceCents > 0) { "单价必须大于 0" }
-
-        val amountCents = calculateTradeAmountCents(quantityMilli, unitPriceCents)
-        require(amountCents > 0) { "成交金额必须大于 0" }
+        require(amountCents > 0) { "金额必须大于 0" }
 
         val generated = TransferGroupIdGenerator.generate(occurredAtEpoch)
         val direction = if (side == TradeSide.BUY) {
@@ -64,14 +54,6 @@ class RecordInvestmentTradeUseCase @Inject constructor(
                     direction = direction,
                     amountCents = amountCents,
                 ),
-            ),
-            positionTrade = InvestmentTradeDraft(
-                accountId = accountId,
-                symbol = trimmedSymbol,
-                side = side,
-                quantityMilli = quantityMilli,
-                unitPriceCents = unitPriceCents,
-                amountCents = amountCents,
             ),
         )
     }

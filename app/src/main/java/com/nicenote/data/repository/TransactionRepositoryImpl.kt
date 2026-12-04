@@ -1,15 +1,14 @@
 package com.nicenote.data.repository
 
-import com.nicenote.data.local.dao.InvestmentTradeDao
 import com.nicenote.data.local.dao.LedgerEntryDao
 import com.nicenote.data.local.dao.TransferGroupDao
 import com.nicenote.data.transaction.TransactionManager
 import com.nicenote.domain.model.EntryDirection
-import com.nicenote.domain.model.InvestmentTradeDraft
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.model.TransferGroup
 import com.nicenote.domain.repository.TransactionRepository
 import kotlinx.coroutines.flow.Flow
@@ -20,24 +19,21 @@ class TransactionRepositoryImpl @Inject constructor(
     private val transactionManager: TransactionManager,
     private val transferGroupDao: TransferGroupDao,
     private val ledgerEntryDao: LedgerEntryDao,
-    private val investmentTradeDao: InvestmentTradeDao,
 ) : TransactionRepository {
 
     override suspend fun recordGroup(
         group: TransferGroup,
         entries: List<LedgerEntryDraft>,
-        positionTrade: InvestmentTradeDraft?,
     ) {
-        transactionManager.recordGroup(group, entries, positionTrade)
+        transactionManager.recordGroup(group, entries)
     }
 
     override suspend fun updateGroup(
         oldGroupId: String,
         newGroup: TransferGroup,
         entries: List<LedgerEntryDraft>,
-        positionTrade: InvestmentTradeDraft?,
     ) {
-        transactionManager.updateGroup(oldGroupId, newGroup, entries, positionTrade)
+        transactionManager.updateGroup(oldGroupId, newGroup, entries)
     }
 
     override suspend fun deleteGroup(groupId: String) {
@@ -48,7 +44,6 @@ class TransactionRepositoryImpl @Inject constructor(
         val group = transferGroupDao.getById(groupId) ?: return null
         val entries = ledgerEntryDao.getByGroupId(groupId)
         if (entries.isEmpty()) return null
-        val trade = investmentTradeDao.getByGroupId(groupId)
 
         val (accountId, targetAccountId) = when (group.semanticType) {
             SemanticType.CREDIT_CARD_REPAY,
@@ -70,11 +65,20 @@ class TransactionRepositoryImpl @Inject constructor(
 
             SemanticType.INVEST_TRADE -> {
                 val entry = entries.singleOrNull() ?: return null
-                if (trade == null) return null
                 entry.accountId to null
             }
 
             else -> return null
+        }
+
+        // 投资交易的买卖方向由现金分录方向还原：买入 CREDIT，卖出 DEBIT。
+        val tradeSide = if (group.semanticType == SemanticType.INVEST_TRADE) {
+            when (entries.single().direction) {
+                EntryDirection.CREDIT -> TradeSide.BUY
+                EntryDirection.DEBIT -> TradeSide.SELL
+            }
+        } else {
+            null
         }
 
         return RecordDetail(
@@ -89,10 +93,7 @@ class TransactionRepositoryImpl @Inject constructor(
             amountCents = entries.maxOf { it.amountCents },
             accountId = accountId,
             targetAccountId = targetAccountId,
-            tradeSymbol = trade?.symbol,
-            tradeSide = trade?.side,
-            quantityMilli = trade?.quantityMilli,
-            unitPriceCents = trade?.unitPriceCents,
+            tradeSide = tradeSide,
         )
     }
 
@@ -111,7 +112,6 @@ class TransactionRepositoryImpl @Inject constructor(
                         .split(",")
                         .map { it.trim() }
                         .filter { it.isNotEmpty() },
-                    tradeSymbol = row.tradeSymbol,
                 )
             }
         }

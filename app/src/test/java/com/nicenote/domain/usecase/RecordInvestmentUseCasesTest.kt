@@ -2,7 +2,6 @@ package com.nicenote.domain.usecase
 
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.EntryDirection
-import com.nicenote.domain.model.InvestmentTradeDraft
 import com.nicenote.domain.model.LedgerEntryDraft
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.RecordDetail
@@ -14,8 +13,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RecordInvestmentUseCasesTest {
@@ -43,7 +40,6 @@ class RecordInvestmentUseCasesTest {
         assertEquals(EntryDirection.CREDIT, entries[0].direction)
         assertEquals("to", entries[1].accountId)
         assertEquals(EntryDirection.DEBIT, entries[1].direction)
-        assertNull(repository.recordedTrade)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -79,66 +75,57 @@ class RecordInvestmentUseCasesTest {
     }
 
     @Test
-    fun recordInvestBuy_usesFloorAmountAndCreditEntry() = runBlocking {
+    fun recordInvestBuy_writesSingleCreditEntry() = runBlocking {
         val repository = RecordingTransactionRepository()
 
         RecordInvestmentTradeUseCase(repository)(
             accountId = "invest",
-            symbol = " BYD ",
             side = TradeSide.BUY,
-            quantityMilli = 1_500L,
-            unitPriceCents = 1_001L,
-            note = "",
+            amountCents = 5_000L,
+            note = " 买入 ",
             occurredAtEpoch = 3_000L,
         )
 
         val group = repository.recordedGroup!!
         assertEquals(SemanticType.INVEST_TRADE, group.semanticType)
         assertEquals(Category.INVEST_TRADE, group.category)
+        assertEquals("买入", group.note)
         val entry = repository.recordedEntries.single()
+        assertEquals("invest", entry.accountId)
         assertEquals(EntryDirection.CREDIT, entry.direction)
-        assertEquals(1_501L, entry.amountCents)
-
-        val trade = repository.recordedTrade!!
-        assertEquals("BYD", trade.symbol)
-        assertEquals(1_501L, trade.amountCents)
-        assertEquals(1_500L, trade.quantityMilli)
-        assertEquals(1_001L, trade.unitPriceCents)
+        assertEquals(5_000L, entry.amountCents)
     }
 
     @Test
-    fun recordInvestSell_usesDebitEntry() = runBlocking {
+    fun recordInvestSell_writesSingleDebitEntry() = runBlocking {
         val repository = RecordingTransactionRepository()
 
         RecordInvestmentTradeUseCase(repository)(
             accountId = "invest",
-            symbol = "BYD",
             side = TradeSide.SELL,
-            quantityMilli = 500L,
-            unitPriceCents = 3_000L,
+            amountCents = 5_500L,
             note = "",
             occurredAtEpoch = 4_000L,
         )
 
-        assertEquals(EntryDirection.DEBIT, repository.recordedEntries.single().direction)
-        assertEquals(1_500L, repository.recordedTrade?.amountCents)
+        val entry = repository.recordedEntries.single()
+        assertEquals(EntryDirection.DEBIT, entry.direction)
+        assertEquals(5_500L, entry.amountCents)
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun recordInvestTrade_amountRoundsToZero_isRejected() = runBlocking {
+    fun recordInvestTrade_nonPositiveAmount_isRejected() = runBlocking {
         RecordInvestmentTradeUseCase(RecordingTransactionRepository())(
             accountId = "invest",
-            symbol = "BYD",
             side = TradeSide.BUY,
-            quantityMilli = 1L,
-            unitPriceCents = 1L,
+            amountCents = 0L,
             note = "",
             occurredAtEpoch = 5_000L,
         )
     }
 
     @Test
-    fun updateInvestTrade_passesRecomputedAmountAndPositionDraft() = runBlocking {
+    fun updateInvestSell_usesDebitEntry() = runBlocking {
         val repository = RecordingTransactionRepository()
 
         UpdateRecordUseCase(repository)(
@@ -147,50 +134,38 @@ class RecordInvestmentUseCasesTest {
             semanticType = SemanticType.INVEST_TRADE,
             accountId = "invest",
             targetAccountId = null,
-            amountCents = 1L,
+            amountCents = 5_500L,
             subCategoryId = null,
             projectId = null,
             linkedGroupId = null,
             note = "",
-            tradeSymbol = "BYD",
             tradeSide = TradeSide.SELL,
-            quantityMilli = 500L,
-            unitPriceCents = 3_000L,
         )
 
-        assertEquals(EntryDirection.DEBIT, repository.updatedEntries.single().direction)
-        assertEquals(1_500L, repository.updatedEntries.single().amountCents)
-        val trade = repository.updatedTrade
-        assertNotNull(trade)
-        assertEquals(1_500L, trade?.amountCents)
-        assertEquals(TradeSide.SELL, trade?.side)
+        val entry = repository.updatedEntries.single()
+        assertEquals(EntryDirection.DEBIT, entry.direction)
+        assertEquals(5_500L, entry.amountCents)
     }
 
     private class RecordingTransactionRepository : TransactionRepository {
         var recordedGroup: TransferGroup? = null
         var recordedEntries: List<LedgerEntryDraft> = emptyList()
-        var recordedTrade: InvestmentTradeDraft? = null
         var updatedEntries: List<LedgerEntryDraft> = emptyList()
-        var updatedTrade: InvestmentTradeDraft? = null
 
         override suspend fun recordGroup(
             group: TransferGroup,
             entries: List<LedgerEntryDraft>,
-            positionTrade: InvestmentTradeDraft?,
         ) {
             recordedGroup = group
             recordedEntries = entries
-            recordedTrade = positionTrade
         }
 
         override suspend fun updateGroup(
             oldGroupId: String,
             newGroup: TransferGroup,
             entries: List<LedgerEntryDraft>,
-            positionTrade: InvestmentTradeDraft?,
         ) {
             updatedEntries = entries
-            updatedTrade = positionTrade
         }
 
         override suspend fun deleteGroup(groupId: String) = Unit

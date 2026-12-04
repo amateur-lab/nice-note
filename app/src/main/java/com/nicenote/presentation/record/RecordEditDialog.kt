@@ -55,11 +55,8 @@ import com.nicenote.domain.model.TradeSide
 import com.nicenote.domain.model.expenseSubCategories
 import com.nicenote.domain.model.incomeSubCategories
 import com.nicenote.domain.util.TimeUtils
-import com.nicenote.domain.util.calculateTradeAmountCents
 import com.nicenote.presentation.components.DropdownField
 import com.nicenote.presentation.util.formatCents
-import com.nicenote.presentation.util.formatQuantityMilli
-import com.nicenote.presentation.util.parseQuantityToMilli
 import com.nicenote.presentation.util.parseYuanToCents
 import java.time.Instant
 import java.time.LocalDate
@@ -119,10 +116,7 @@ fun RecordEditDialog(
         mutableStateOf(expenseSubCategories.first().id)
     }
     var note by rememberSaveable { mutableStateOf("") }
-    var tradeSymbol by rememberSaveable { mutableStateOf("") }
     var tradeSideName by rememberSaveable { mutableStateOf(TradeSide.BUY.name) }
-    var quantityText by rememberSaveable { mutableStateOf("") }
-    var unitPriceText by rememberSaveable { mutableStateOf("") }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     // 新增时默认当前时间；编辑时由记录预填覆盖
     var occurredAtEpoch by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
@@ -153,6 +147,7 @@ fun RecordEditDialog(
 
         val accounts = uiState.accounts
         val nonCredit = accounts.filter { it.type != AccountType.CREDIT }
+        val nonInvestment = accounts.filter { it.type != AccountType.INVESTMENT }
         val cashAccounts = accounts.filter {
             it.type == AccountType.BANK_DEBIT || it.type == AccountType.CASH
         }
@@ -165,7 +160,7 @@ fun RecordEditDialog(
 
             RecordType.TRANSFER -> nonCredit
             RecordType.INVEST_TRADE -> investmentAccounts
-            RecordType.EXPENSE, RecordType.INCOME -> accounts
+            RecordType.EXPENSE, RecordType.INCOME -> nonInvestment
         }
         if (selectedAccountId == null || sourceOptions.none { it.id == selectedAccountId }) {
             selectedAccountId = sourceOptions.firstOrNull()?.id
@@ -208,10 +203,7 @@ fun RecordEditDialog(
             ?: subCategoriesFor(type).firstOrNull()?.id
             ?: expenseSubCategories.first().id
         note = detail.note
-        tradeSymbol = detail.tradeSymbol.orEmpty()
         tradeSideName = (detail.tradeSide ?: TradeSide.BUY).name
-        quantityText = detail.quantityMilli?.let(::formatQuantityMilli).orEmpty()
-        unitPriceText = detail.unitPriceCents?.let(::formatCents).orEmpty()
     }
 
     val dismissIfIdle: () -> Unit = {
@@ -229,6 +221,7 @@ fun RecordEditDialog(
 
     val accounts = uiState.accounts
     val nonCreditAccounts = accounts.filter { it.type != AccountType.CREDIT }
+    val nonInvestmentAccounts = accounts.filter { it.type != AccountType.INVESTMENT }
     val payerAccounts = accounts.filter {
         it.type == AccountType.BANK_DEBIT || it.type == AccountType.CASH
     }
@@ -241,7 +234,7 @@ fun RecordEditDialog(
 
         RecordType.TRANSFER -> nonCreditAccounts
         RecordType.INVEST_TRADE -> investmentAccounts
-        RecordType.EXPENSE, RecordType.INCOME -> accounts
+        RecordType.EXPENSE, RecordType.INCOME -> nonInvestmentAccounts
     }
     val targetAccounts = when (recordType) {
         RecordType.CREDIT_CARD_REPAY -> creditCards
@@ -264,7 +257,14 @@ fun RecordEditDialog(
 
     val subCategories = subCategoriesFor(recordType)
     val selectedSubCategory = subCategories.firstOrNull { it.id == selectedSubCategoryId }
-    val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
+    // 收入/支出只允许非投资账户；若旧记录指向投资账户，需重新选择后才能保存。
+    val selectedAccount = if (
+        recordType == RecordType.EXPENSE || recordType == RecordType.INCOME
+    ) {
+        nonInvestmentAccounts.firstOrNull { it.id == selectedAccountId }
+    } else {
+        accounts.firstOrNull { it.id == selectedAccountId }
+    }
     val selectedTargetAccount = accounts.firstOrNull { it.id == selectedTargetAccountId }
     val sourceIsPayer = selectedAccount?.type == AccountType.BANK_DEBIT ||
         selectedAccount?.type == AccountType.CASH
@@ -279,28 +279,8 @@ fun RecordEditDialog(
         (!isEditing || !uiState.isLoading)
 
     val amountCents = parseYuanToCents(amountText)
-    val amountInvalid = !isTrade && amountText.isNotBlank() &&
+    val amountInvalid = amountText.isNotBlank() &&
         (amountCents == null || amountCents <= 0)
-
-    val quantityMilli = parseQuantityToMilli(quantityText)
-    val unitPriceCents = parseYuanToCents(unitPriceText)
-    val quantityInvalid = isTrade && quantityText.isNotBlank() &&
-        (quantityMilli == null || quantityMilli <= 0)
-    val priceInvalid = isTrade && unitPriceText.isNotBlank() &&
-        (unitPriceCents == null || unitPriceCents <= 0)
-    val tradeAmountCents = if (isTrade &&
-        quantityMilli != null && quantityMilli > 0 &&
-        unitPriceCents != null && unitPriceCents > 0
-    ) {
-        runCatching { calculateTradeAmountCents(quantityMilli, unitPriceCents) }.getOrNull()
-    } else {
-        null
-    }
-    val tradeAmountInvalid = isTrade && tradeAmountCents != null && tradeAmountCents <= 0
-    val tradeAmountOverflow = isTrade &&
-        quantityMilli != null && quantityMilli > 0 &&
-        unitPriceCents != null && unitPriceCents > 0 &&
-        tradeAmountCents == null
 
     // 编辑时当前余额已包含旧交易影响，界面限流会误判；交由事务回滚后校验。
     val enforceLimits = !isEditing
@@ -311,8 +291,8 @@ fun RecordEditDialog(
         amountCents != null && amountCents > 0 && selectedTargetAccount != null &&
         amountCents > selectedTargetAccount.balanceCents
     val buyCashInsufficient = enforceLimits && isTrade && tradeSide == TradeSide.BUY &&
-        tradeAmountCents != null && selectedAccount != null &&
-        tradeAmountCents > selectedAccount.balanceCents
+        amountCents != null && amountCents > 0 && selectedAccount != null &&
+        amountCents > selectedAccount.balanceCents
     val sameAccount = isTransferLike && selectedAccountId != null &&
         selectedAccountId == selectedTargetAccountId
 
@@ -325,22 +305,11 @@ fun RecordEditDialog(
         }
 
         cardDebtInsufficient -> "金额不能超过信用卡当前欠款"
+        buyCashInsufficient -> "买入金额不能超过投资账户现金余额"
         sameAccount -> "转出账户与转入账户不能相同"
         else -> null
     }
     val amountHasError = amountSupportText != null
-
-    val tradeSupportText = when {
-        quantityInvalid -> "请输入大于 0 且最多三位小数的数量"
-        priceInvalid -> "请输入大于 0 且最多两位小数的单价"
-        tradeAmountInvalid -> "成交金额必须大于 0"
-        tradeAmountOverflow -> "成交金额超出可计算范围"
-        buyCashInsufficient -> "买入金额不能超过投资账户现金余额"
-        tradeAmountCents != null -> "成交金额：${formatCents(tradeAmountCents)} 元"
-        else -> "成交金额 = 数量 × 单价，向下取整到分"
-    }
-    val tradeHasError = quantityInvalid || priceInvalid || tradeAmountInvalid ||
-        tradeAmountOverflow || buyCashInsufficient
 
     val canSave = formReady && !uiState.isSaving && when (recordType) {
         RecordType.EXPENSE, RecordType.INCOME -> amountCents != null && amountCents > 0 &&
@@ -365,11 +334,7 @@ fun RecordEditDialog(
                 selectedTargetAccount.id != selectedAccount.id && !amountHasError
 
         RecordType.INVEST_TRADE -> selectedAccount?.type == AccountType.INVESTMENT &&
-            tradeSymbol.isNotBlank() &&
-            quantityMilli != null && quantityMilli > 0 &&
-            unitPriceCents != null && unitPriceCents > 0 &&
-            tradeAmountCents != null && tradeAmountCents > 0 &&
-            !tradeHasError
+            amountCents != null && amountCents > 0 && !amountHasError
     }
 
     val errorMessage = uiState.errorMessage
@@ -414,27 +379,17 @@ fun RecordEditDialog(
                                     val accountId = selectedAccountId ?: return@TextButton
                                     when (recordType) {
                                         RecordType.INVEST_TRADE -> {
-                                            val symbol = tradeSymbol.trim()
-                                            val quantity = quantityMilli
-                                            val price = unitPriceCents
-                                            val tradeAmount = tradeAmountCents
-                                            if (symbol.isNotEmpty() &&
-                                                quantity != null && quantity > 0 &&
-                                                price != null && price > 0 &&
-                                                tradeAmount != null && tradeAmount > 0
-                                            ) {
+                                            val cents = amountCents
+                                            if (cents != null && cents > 0) {
                                                 viewModel.save(
                                                     RecordInput(
                                                         semanticType = SemanticType.INVEST_TRADE,
                                                         accountId = accountId,
-                                                        amountCents = tradeAmount,
+                                                        amountCents = cents,
                                                         subCategoryId = null,
                                                         note = note,
                                                         occurredAtEpoch = occurredAtEpoch,
-                                                        tradeSymbol = symbol,
                                                         tradeSide = tradeSide,
-                                                        quantityMilli = quantity,
-                                                        unitPriceCents = price,
                                                     ),
                                                 )
                                             }
@@ -539,29 +494,27 @@ fun RecordEditDialog(
                                 }
                             }
 
-                            if (!isTrade) {
-                                OutlinedTextField(
-                                    value = amountText,
-                                    onValueChange = { amountText = it },
-                                    label = { Text(text = "金额（元）") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Decimal,
-                                    ),
-                                    isError = amountHasError,
-                                    supportingText = {
-                                        Text(
-                                            text = amountSupportText ?: "最多两位小数",
-                                            color = if (amountHasError) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
+                            OutlinedTextField(
+                                value = amountText,
+                                onValueChange = { amountText = it },
+                                label = { Text(text = "金额（元）") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                ),
+                                isError = amountHasError,
+                                supportingText = {
+                                    Text(
+                                        text = amountSupportText ?: "最多两位小数",
+                                        color = if (amountHasError) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
 
                             OutlinedButton(
                                 onClick = { timePickerStep = TIME_PICKER_DATE },
@@ -673,14 +626,6 @@ fun RecordEditDialog(
                                             !uiState.isSaving,
                                     )
 
-                                    OutlinedTextField(
-                                        value = tradeSymbol,
-                                        onValueChange = { tradeSymbol = it },
-                                        label = { Text(text = "标的名称/代码") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilterChip(
                                             selected = tradeSide == TradeSide.BUY,
@@ -696,58 +641,6 @@ fun RecordEditDialog(
                                         )
                                     }
 
-                                    OutlinedTextField(
-                                        value = quantityText,
-                                        onValueChange = { quantityText = it },
-                                        label = { Text(text = "数量（股）") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Decimal,
-                                        ),
-                                        isError = quantityInvalid,
-                                        supportingText = {
-                                            Text(
-                                                text = if (quantityInvalid) {
-                                                    "请输入大于 0 且最多三位小数的数量"
-                                                } else {
-                                                    "支持小数，例如 0.5 股"
-                                                },
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-
-                                    OutlinedTextField(
-                                        value = unitPriceText,
-                                        onValueChange = { unitPriceText = it },
-                                        label = { Text(text = "单价（元）") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Decimal,
-                                        ),
-                                        isError = priceInvalid,
-                                        supportingText = {
-                                            Text(
-                                                text = if (priceInvalid) {
-                                                    "请输入大于 0 且最多两位小数的单价"
-                                                } else {
-                                                    "每股价格"
-                                                },
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-
-                                    Text(
-                                        text = tradeSupportText,
-                                        color = if (tradeHasError) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-
                                     if (!uiState.isLoading && investmentAccounts.isEmpty()) {
                                         FieldError("需要至少一个投资账户")
                                     }
@@ -757,10 +650,11 @@ fun RecordEditDialog(
                                     DropdownField(
                                         label = "账户",
                                         selected = selectedAccount,
-                                        options = accounts,
+                                        options = nonInvestmentAccounts,
                                         optionLabel = { it.name },
                                         onSelected = { selectedAccountId = it.id },
-                                        enabled = accounts.isNotEmpty() && !uiState.isSaving,
+                                        enabled = nonInvestmentAccounts.isNotEmpty() &&
+                                            !uiState.isSaving,
                                     )
 
                                     DropdownField(
@@ -772,7 +666,7 @@ fun RecordEditDialog(
                                         enabled = !uiState.isSaving,
                                     )
 
-                                    if (!uiState.isLoading && accounts.isEmpty()) {
+                                    if (!uiState.isLoading && nonInvestmentAccounts.isEmpty()) {
                                         FieldError("暂无可选账户，请先添加账户")
                                     }
                                 }
@@ -837,7 +731,7 @@ fun RecordEditDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text(text = "删除记录") },
             text = {
-                Text(text = "删除后将回滚该笔交易对账户余额/投资持仓的影响，且不可恢复。")
+                Text(text = "删除后将回滚该笔交易对账户余额的影响，且不可恢复。")
             },
             confirmButton = {
                 TextButton(
