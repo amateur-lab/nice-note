@@ -5,10 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.nicenote.domain.exception.CreditLimitExceededException
 import com.nicenote.domain.exception.InsufficientBalanceException
 import com.nicenote.domain.model.Account
+import com.nicenote.domain.model.RecordDetail
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.usecase.DeleteRecordUseCase
 import com.nicenote.domain.usecase.GetAccountsUseCase
+import com.nicenote.domain.usecase.GetRecordDetailUseCase
 import com.nicenote.domain.usecase.RecordCreditCardRepayUseCase
 import com.nicenote.domain.usecase.RecordTransactionUseCase
+import com.nicenote.domain.usecase.UpdateRecordUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,33 +39,55 @@ data class RecordEditUiState(
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
     val saveCompleted: Boolean = false,
+    val deleteCompleted: Boolean = false,
+    val editingDetail: RecordDetail? = null,
+    val isDetailLoading: Boolean = false,
+    val detailErrorMessage: String? = null,
 )
 
 private data class RecordActionState(
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
     val saveCompleted: Boolean = false,
+    val deleteCompleted: Boolean = false,
 )
+
+private sealed interface RecordDetailState {
+    data object None : RecordDetailState
+    data object Loading : RecordDetailState
+    data class Loaded(val detail: RecordDetail) : RecordDetailState
+    data class Failed(val message: String) : RecordDetailState
+}
 
 @HiltViewModel
 class RecordEditViewModel @Inject constructor(
     getAccounts: GetAccountsUseCase,
+    private val getRecordDetail: GetRecordDetailUseCase,
     private val recordTransaction: RecordTransactionUseCase,
     private val recordCreditCardRepay: RecordCreditCardRepayUseCase,
+    private val updateRecord: UpdateRecordUseCase,
+    private val deleteRecord: DeleteRecordUseCase,
 ) : ViewModel() {
 
     private val actionState = MutableStateFlow(RecordActionState())
+    private val detailState = MutableStateFlow<RecordDetailState>(RecordDetailState.None)
+    private var editingGroupId: String? = null
 
     val uiState: StateFlow<RecordEditUiState> = combine(
         getAccounts(),
         actionState,
-    ) { accounts, action ->
+        detailState,
+    ) { accounts, action, detail ->
         RecordEditUiState(
             accounts = accounts.filter { it.enabled },
             isLoading = false,
             isSaving = action.isSaving,
             errorMessage = action.errorMessage,
             saveCompleted = action.saveCompleted,
+            deleteCompleted = action.deleteCompleted,
+            editingDetail = (detail as? RecordDetailState.Loaded)?.detail,
+            isDetailLoading = detail is RecordDetailState.Loading,
+            detailErrorMessage = (detail as? RecordDetailState.Failed)?.message,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -69,14 +95,66 @@ class RecordEditViewModel @Inject constructor(
         initialValue = RecordEditUiState(),
     )
 
+    fun start(groupId: String?) {
+        editingGroupId = groupId
+        actionState.value = RecordActionState()
+
+        if (groupId == null) {
+            detailState.value = RecordDetailState.None
+            return
+        }
+
+        detailState.value = RecordDetailState.Loading
+        viewModelScope.launch {
+            val loaded = try {
+                val detail = getRecordDetail(groupId)
+                if (detail != null) {
+                    RecordDetailState.Loaded(detail)
+                } else {
+                    RecordDetailState.Failed("记录不存在或暂不支持修改")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                RecordDetailState.Failed("记录加载失败")
+            }
+            // 若期间切换到了其他记录，丢弃旧结果
+            if (editingGroupId == groupId) {
+                detailState.value = loaded
+            }
+        }
+    }
+
     fun save(input: RecordInput) {
         if (actionState.value.isSaving) return
         viewModelScope.launch {
             actionState.update {
-                it.copy(isSaving = true, errorMessage = null, saveCompleted = false)
+                it.copy(
+                    isSaving = true,
+                    errorMessage = null,
+                    saveCompleted = false,
+                    deleteCompleted = false,
+                )
             }
             try {
-                if (input.semanticType == SemanticType.CREDIT_CARD_REPAY) {
+                val editingId = editingGroupId
+                if (editingId != null) {
+                    val detail = (detailState.value as? RecordDetailState.Loaded)?.detail
+                        ?: throw IllegalStateException("记录尚未加载")
+                    updateRecord(
+                        groupId = editingId,
+                        timestampText = detail.timestampText,
+                        occurredAtEpoch = detail.occurredAtEpoch,
+                        semanticType = input.semanticType,
+                        accountId = input.accountId,
+                        targetAccountId = input.targetAccountId,
+                        amountCents = input.amountCents,
+                        subCategoryId = input.subCategoryId,
+                        projectId = detail.projectId,
+                        linkedGroupId = detail.linkedGroupId,
+                        note = input.note,
+                    )
+                } else if (input.semanticType == SemanticType.CREDIT_CARD_REPAY) {
                     recordCreditCardRepay(
                         payerAccountId = input.accountId,
                         creditCardAccountId = requireNotNull(input.targetAccountId) {
@@ -113,11 +191,43 @@ class RecordEditViewModel @Inject constructor(
         }
     }
 
+    fun delete() {
+        val editingId = editingGroupId ?: return
+        if (actionState.value.isSaving) return
+        viewModelScope.launch {
+            actionState.update {
+                it.copy(isSaving = true, errorMessage = null, deleteCompleted = false)
+            }
+            try {
+                deleteRecord(editingId)
+                actionState.update { it.copy(isSaving = false, deleteCompleted = true) }
+            } catch (e: InsufficientBalanceException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = e.message ?: "账户余额不足，无法删除")
+                }
+            } catch (e: CreditLimitExceededException) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = e.message ?: "信用卡额度不足，无法删除")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionState.update {
+                    it.copy(isSaving = false, errorMessage = "删除失败，请重试")
+                }
+            }
+        }
+    }
+
     fun reset() {
         actionState.value = RecordActionState()
     }
 
     fun consumeSaveCompleted() {
         actionState.update { it.copy(saveCompleted = false) }
+    }
+
+    fun consumeDeleteCompleted() {
+        actionState.update { it.copy(deleteCompleted = false) }
     }
 }

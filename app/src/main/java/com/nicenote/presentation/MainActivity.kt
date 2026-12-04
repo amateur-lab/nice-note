@@ -3,7 +3,7 @@ package com.nicenote.presentation
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import com.nicenote.presentation.account.AccountListRoute
+import com.nicenote.presentation.navigation.NiceNoteApp
 import com.nicenote.presentation.theme.NiceNoteTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -14,7 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             NiceNoteTheme {
-                AccountListRoute()
+                NiceNoteApp()
             }
         }
     }

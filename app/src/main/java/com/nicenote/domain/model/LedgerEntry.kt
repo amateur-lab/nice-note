@@ -6,7 +6,16 @@ package com.nicenote.domain.model
  */
 enum class EntryDirection {
     DEBIT,
-    CREDIT,
+    CREDIT;
+
+    /**
+     * 逆操作方向：DEBIT <-> CREDIT。
+     * 修改/删除交易组时用于反向应用分录，恢复账户余额与信用卡欠款。
+     */
+    fun reversed(): EntryDirection = when (this) {
+        DEBIT -> CREDIT
+        CREDIT -> DEBIT
+    }
 }
 
 /**

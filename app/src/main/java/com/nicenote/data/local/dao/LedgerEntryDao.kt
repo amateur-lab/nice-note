@@ -16,4 +16,7 @@ interface LedgerEntryDao {
 
     @Query("SELECT COUNT(*) FROM ledger_entries")
     suspend fun count(): Int
+
+    @Query("DELETE FROM ledger_entries WHERE group_id = :groupId")
+    suspend fun deleteByGroupId(groupId: String): Int
 }

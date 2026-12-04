@@ -20,6 +20,9 @@ interface TransferGroupDao {
     @Query("SELECT COUNT(*) FROM transfer_groups")
     suspend fun count(): Int
 
+    @Query("DELETE FROM transfer_groups WHERE id = :id")
+    suspend fun deleteById(id: String): Int
+
     /**
      * 最近记录：按交易组聚合，金额取组内分录金额，账户名称去重拼接。
      */

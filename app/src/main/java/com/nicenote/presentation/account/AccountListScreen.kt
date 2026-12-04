@@ -1,5 +1,6 @@
 package com.nicenote.presentation.account
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,17 +50,32 @@ fun AccountListRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var isRecordDialogVisible by rememberSaveable { mutableStateOf(false) }
+    // null 表示新增；非 null 表示编辑对应交易组
+    var editingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     AccountListScreen(
         uiState = uiState,
         onAddAccountClick = viewModel::onAddAccountClick,
         onDismissAddDialog = viewModel::onAddAccountDismiss,
         onConfirmAddAccount = viewModel::addAccount,
-        onRecordClick = { isRecordDialogVisible = true },
+        onCreateRecordClick = {
+            editingGroupId = null
+            isRecordDialogVisible = true
+        },
+        onRecordItemClick = { groupId ->
+            editingGroupId = groupId
+            isRecordDialogVisible = true
+        },
     )
 
     if (isRecordDialogVisible) {
-        RecordEditDialog(onDismiss = { isRecordDialogVisible = false })
+        RecordEditDialog(
+            groupId = editingGroupId,
+            onDismiss = {
+                isRecordDialogVisible = false
+                editingGroupId = null
+            },
+        )
     }
 }
 
@@ -71,7 +87,8 @@ fun AccountListScreen(
     onDismissAddDialog: () -> Unit = {},
     onConfirmAddAccount: (String, Long, AccountType, Long?, Int?, Int?) -> Unit =
         { _, _, _, _, _, _ -> },
-    onRecordClick: () -> Unit = {},
+    onCreateRecordClick: () -> Unit = {},
+    onRecordItemClick: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -80,7 +97,7 @@ fun AccountListScreen(
             TopAppBar(
                 title = { Text(text = "NiceNote") },
                 actions = {
-                    TextButton(onClick = onRecordClick) {
+                    TextButton(onClick = onCreateRecordClick) {
                         Text(text = "记一笔")
                     }
                 },
@@ -107,6 +124,7 @@ fun AccountListScreen(
             else -> AccountList(
                 accounts = uiState.accounts,
                 recentRecords = uiState.recentRecords,
+                onRecordItemClick = onRecordItemClick,
                 modifier = Modifier.padding(innerPadding),
             )
         }
@@ -126,6 +144,7 @@ fun AccountListScreen(
 private fun AccountList(
     accounts: List<Account>,
     recentRecords: List<RecentRecord>,
+    onRecordItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -142,7 +161,10 @@ private fun AccountList(
                 SectionHeader(text = "最近记录")
             }
             items(items = recentRecords, key = { "record-${it.id}" }) { record ->
-                RecentRecordRow(record = record)
+                RecentRecordRow(
+                    record = record,
+                    onClick = { onRecordItemClick(record.id) },
+                )
                 HorizontalDivider()
             }
         }
@@ -170,7 +192,10 @@ private fun AccountRow(account: Account) {
 }
 
 @Composable
-private fun RecentRecordRow(record: RecentRecord) {
+private fun RecentRecordRow(
+    record: RecentRecord,
+    onClick: () -> Unit,
+) {
     val subtitle = buildList {
         addAll(record.accountNames)
         subCategoryLabel(record.subCategoryId)?.let { add(it) }
@@ -179,6 +204,7 @@ private fun RecentRecordRow(record: RecentRecord) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,

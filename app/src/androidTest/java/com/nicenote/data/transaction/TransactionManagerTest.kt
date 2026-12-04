@@ -108,7 +108,6 @@ class TransactionManagerTest {
             // 预期异常
         }
 
-        // 余额未变，交易组与分录均未写入
         assertEquals(1_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
         assertEquals(0, database.transferGroupDao().count())
         assertEquals(0, database.ledgerEntryDao().count())
@@ -201,6 +200,170 @@ class TransactionManagerTest {
         assertEquals(7_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
         assertEquals(2_000L, database.accountDao().getById(CREDIT_CARD_ID)?.balanceCents)
         assertEquals(2, database.ledgerEntryDao().getByGroupId(group.id).size)
+    }
+
+    @Test
+    fun updateExpense_reversesOldAndAppliesNewAmount() = runBlocking {
+        insertIcbcDebitAccount(balanceCents = 10_000L)
+        val group = groupOf(
+            id = "tg-update-1",
+            occurredAtEpoch = 6_000L,
+            semanticType = SemanticType.EXPENSE,
+            category = Category.EXPENSE,
+        )
+        transactionManager.recordGroup(
+            group = group,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 3_500L),
+            ),
+        )
+        assertEquals(6_500L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+
+        transactionManager.updateGroup(
+            oldGroupId = group.id,
+            newGroup = group.copy(note = "修改后"),
+            newEntries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 2_000L),
+            ),
+        )
+
+        assertEquals(8_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        assertEquals(1, database.transferGroupDao().count())
+        assertEquals("修改后", database.transferGroupDao().getById(group.id)?.note)
+        val entry = database.ledgerEntryDao().getByGroupId(group.id).single()
+        assertEquals(2_000L, entry.amountCents)
+        assertEquals(8_000L, entry.balanceAfterCents)
+    }
+
+    @Test
+    fun updateExpense_newAmountExceedsBalance_rollsBackKeepingOldRecord() = runBlocking {
+        insertIcbcDebitAccount(balanceCents = 10_000L)
+        val group = groupOf(
+            id = "tg-update-2",
+            occurredAtEpoch = 7_000L,
+            semanticType = SemanticType.EXPENSE,
+            category = Category.EXPENSE,
+        )
+        transactionManager.recordGroup(
+            group = group,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 3_500L),
+            ),
+        )
+
+        try {
+            transactionManager.updateGroup(
+                oldGroupId = group.id,
+                newGroup = group,
+                newEntries = listOf(
+                    LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 20_000L),
+                ),
+            )
+            fail("新金额超过回滚后的余额，应抛出 InsufficientBalanceException")
+        } catch (_: InsufficientBalanceException) {
+            // 预期异常
+        }
+
+        assertEquals(6_500L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        assertEquals(1, database.transferGroupDao().count())
+        val entry = database.ledgerEntryDao().getByGroupId(group.id).single()
+        assertEquals(3_500L, entry.amountCents)
+    }
+
+    @Test
+    fun updateRepayment_reversesAndReappliesBothAccounts() = runBlocking {
+        insertIcbcDebitAccount(balanceCents = 10_000L)
+        insertCreditCard(debtCents = 5_000L, creditLimitCents = 500_000L)
+        val group = groupOf(
+            id = "tg-repay-update",
+            occurredAtEpoch = 8_000L,
+            semanticType = SemanticType.CREDIT_CARD_REPAY,
+            category = Category.CREDIT_CARD_REPAY,
+        )
+        transactionManager.recordGroup(
+            group = group,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 3_000L),
+                LedgerEntryDraft(CREDIT_CARD_ID, EntryDirection.DEBIT, 3_000L),
+            ),
+        )
+        // 回滚后：付款账户 10_000，信用卡欠款 5_000；再应用 4_000
+        transactionManager.updateGroup(
+            oldGroupId = group.id,
+            newGroup = group,
+            newEntries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 4_000L),
+                LedgerEntryDraft(CREDIT_CARD_ID, EntryDirection.DEBIT, 4_000L),
+            ),
+        )
+
+        assertEquals(6_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        assertEquals(1_000L, database.accountDao().getById(CREDIT_CARD_ID)?.balanceCents)
+        assertEquals(2, database.ledgerEntryDao().getByGroupId(group.id).size)
+    }
+
+    @Test
+    fun deleteExpense_restoresBalanceAndRemovesGroup() = runBlocking {
+        insertIcbcDebitAccount(balanceCents = 10_000L)
+        val group = groupOf(
+            id = "tg-delete-1",
+            occurredAtEpoch = 9_000L,
+            semanticType = SemanticType.EXPENSE,
+            category = Category.EXPENSE,
+        )
+        transactionManager.recordGroup(
+            group = group,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 3_500L),
+            ),
+        )
+
+        transactionManager.deleteGroup(group.id)
+
+        assertEquals(10_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        assertEquals(0, database.transferGroupDao().count())
+        assertEquals(0, database.ledgerEntryDao().count())
+    }
+
+    @Test
+    fun deleteIncome_insufficientForReversal_keepsRecord() = runBlocking {
+        insertIcbcDebitAccount(balanceCents = 0L)
+        val income = groupOf(
+            id = "tg-income-delete",
+            occurredAtEpoch = 10_000L,
+            semanticType = SemanticType.INCOME,
+            category = Category.INCOME,
+        )
+        transactionManager.recordGroup(
+            group = income,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.DEBIT, 5_000L),
+            ),
+        )
+        val expense = groupOf(
+            id = "tg-expense-after-income",
+            occurredAtEpoch = 11_000L,
+            semanticType = SemanticType.EXPENSE,
+            category = Category.EXPENSE,
+        )
+        transactionManager.recordGroup(
+            group = expense,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 4_000L),
+            ),
+        )
+
+        try {
+            // 回滚收入需要扣减 5_000，但余额只剩 1_000
+            transactionManager.deleteGroup(income.id)
+            fail("回滚余额不足时应抛出 InsufficientBalanceException")
+        } catch (_: InsufficientBalanceException) {
+            // 预期异常
+        }
+
+        assertEquals(1_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        assertEquals(2, database.transferGroupDao().count())
+        assertEquals(2, database.ledgerEntryDao().count())
     }
 
     private suspend fun insertIcbcDebitAccount(balanceCents: Long) {

@@ -18,11 +18,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 写操作统一入口（technical-design.md §4.1 / §4.2）。
+ * 写操作统一入口（technical-design.md §4.1 / §4.2 / §4.3）。
  *
- * 一次交易组写入在同一 Room 事务内完成：
- * 校验 -> 原子更新余额并回读新余额 -> 插入交易组 -> 插入分录（写入 balanceAfterCents）。
- * 任一步失败（余额不足、额度不足等）整笔回滚。
+ * 所有写入在同一 Room 事务内完成；修改与删除都必须先反向应用旧分录，
+ * 再写入新数据或删除交易组，任一步失败整笔回滚。
  */
 @Singleton
 class TransactionManager @Inject constructor(
@@ -41,21 +40,46 @@ class TransactionManager @Inject constructor(
 
             // 必须先更新余额并回读新值，再构造分录，否则 balanceAfterCents 为旧值
             val appliedEntries = entries.map { applyEntry(it) }
+            insertGroupAndEntries(group, appliedEntries)
+        }
+    }
 
-            transferGroupDao.insert(group.toEntity())
-            ledgerEntryDao.insertAll(
-                appliedEntries.map { applied ->
-                    LedgerEntryEntity(
-                        id = UUID.randomUUID().toString(),
-                        groupId = group.id,
-                        accountId = applied.accountId,
-                        direction = applied.direction,
-                        amountCents = applied.amountCents,
-                        balanceAfterCents = applied.balanceAfterCents,
-                        occurredAtEpoch = group.occurredAtEpoch,
-                    )
-                },
-            )
+    suspend fun updateGroup(
+        oldGroupId: String,
+        newGroup: TransferGroup,
+        newEntries: List<LedgerEntryDraft>,
+    ) {
+        require(newGroup.id == oldGroupId) { "修改交易组时 id 必须保持不变" }
+        database.withTransaction {
+            require(transferGroupDao.getById(oldGroupId) != null) {
+                "交易组不存在：$oldGroupId"
+            }
+            validate(newGroup, newEntries)
+
+            val oldEntries = ledgerEntryDao.getByGroupId(oldGroupId)
+
+            // 1. 反向应用旧分录，恢复账户余额 / 信用卡欠款
+            reverseAppliedEntries(oldEntries)
+            // 2. 删除旧交易组及其分录
+            ledgerEntryDao.deleteByGroupId(oldGroupId)
+            transferGroupDao.deleteById(oldGroupId)
+            // 3. 应用新分录并写入
+            val appliedEntries = newEntries.map { applyEntry(it) }
+            insertGroupAndEntries(newGroup, appliedEntries)
+        }
+    }
+
+    suspend fun deleteGroup(groupId: String) {
+        database.withTransaction {
+            require(transferGroupDao.getById(groupId) != null) {
+                "交易组不存在：$groupId"
+            }
+            val entries = ledgerEntryDao.getByGroupId(groupId)
+
+            // 反向应用分录恢复余额后，再删除交易组与分录
+            reverseAppliedEntries(entries)
+            ledgerEntryDao.deleteByGroupId(groupId)
+            transferGroupDao.deleteById(groupId)
         }
     }
 
@@ -65,6 +89,38 @@ class TransactionManager @Inject constructor(
         entries.forEach { entry ->
             require(entry.amountCents > 0) { "分录金额必须大于 0" }
         }
+    }
+
+    private suspend fun reverseAppliedEntries(entries: List<LedgerEntryEntity>) {
+        entries.forEach { entry ->
+            applyEntry(
+                LedgerEntryDraft(
+                    accountId = entry.accountId,
+                    direction = entry.direction.reversed(),
+                    amountCents = entry.amountCents,
+                ),
+            )
+        }
+    }
+
+    private suspend fun insertGroupAndEntries(
+        group: TransferGroup,
+        appliedEntries: List<AppliedEntry>,
+    ) {
+        transferGroupDao.insert(group.toEntity())
+        ledgerEntryDao.insertAll(
+            appliedEntries.map { applied ->
+                LedgerEntryEntity(
+                    id = UUID.randomUUID().toString(),
+                    groupId = group.id,
+                    accountId = applied.accountId,
+                    direction = applied.direction,
+                    amountCents = applied.amountCents,
+                    balanceAfterCents = applied.balanceAfterCents,
+                    occurredAtEpoch = group.occurredAtEpoch,
+                )
+            },
+        )
     }
 
     private suspend fun applyEntry(draft: LedgerEntryDraft): AppliedEntry {
@@ -91,7 +147,7 @@ class TransactionManager @Inject constructor(
                     throw CreditLimitExceededException()
 
                 account.type == AccountType.CREDIT && draft.direction == EntryDirection.DEBIT ->
-                    throw InsufficientBalanceException("还款金额超过信用卡当前欠款")
+                    throw InsufficientBalanceException("信用卡当前欠款不足")
 
                 else ->
                     throw InsufficientBalanceException()
