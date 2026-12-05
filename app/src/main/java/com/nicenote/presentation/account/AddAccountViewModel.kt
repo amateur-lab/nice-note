@@ -82,6 +82,13 @@ class AddAccountViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(isSaving = false, errorMessage = "账户名称已存在")
                 }
+            } catch (e: IllegalArgumentException) {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = e.message ?: "保存失败，请重试",
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

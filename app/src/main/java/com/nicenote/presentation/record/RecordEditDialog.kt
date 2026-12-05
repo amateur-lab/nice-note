@@ -556,13 +556,20 @@ fun RecordEditDialog(
 
         else -> null
     }
+    // 编辑历史余额调整时，目标余额是“当时”的余额；后续交易会另行叠加到当前余额。
+    val historicalAdjustmentTargetText = editingDetail?.targetBalanceCents
+        ?.takeIf { isEditing && recordType == RecordType.ADJUSTMENT }
+        ?.let { "原目标余额 ${formatCents(it)} · " }
+        .orEmpty()
     val adjustmentSupportText = when {
         selectedAccount == null -> "请输入调整后的目标余额"
         selectedAccount.type == AccountType.CREDIT ->
-            "当前欠款 ${formatCents(selectedAccount.balanceCents)} · 额度 " +
+            historicalAdjustmentTargetText +
+                "当前欠款 ${formatCents(selectedAccount.balanceCents)} · 额度 " +
                 formatCents(selectedAccount.creditLimitCents ?: 0L)
 
-        else -> "当前余额 ${formatCents(selectedAccount.balanceCents)}"
+        else -> historicalAdjustmentTargetText +
+            "当前余额 ${formatCents(selectedAccount.balanceCents)}"
     }
 
     val canSave = formReady && !uiState.isSaving && when (recordType) {

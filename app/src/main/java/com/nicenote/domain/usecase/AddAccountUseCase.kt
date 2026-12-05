@@ -23,8 +23,13 @@ class AddAccountUseCase @Inject constructor(
 
         val isCreditCard = type == AccountType.CREDIT
         if (isCreditCard) {
-            require(creditLimitCents != null && creditLimitCents >= 0) {
+            val limit = requireNotNull(creditLimitCents) {
                 "信用卡额度不能为空且不能为负"
+            }
+            require(limit >= 0) { "信用卡额度不能为空且不能为负" }
+            // BR-03：信用卡欠款不得超过额度，初始欠款同样受约束。
+            require(initialBalanceCents <= limit) {
+                "信用卡初始欠款不能超过额度"
             }
             require(billingDay != null && billingDay in 1..28) {
                 "账单日必须在 1-28 之间"

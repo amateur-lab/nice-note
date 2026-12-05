@@ -84,6 +84,9 @@ occurredAtEpoch: Long   // 冗余，便于按账户查询
 
 方向定义：`DEBIT` 表示资产增加或负债减少；`CREDIT` 表示资产减少或负债增加。信用卡消费为 CREDIT，欠款增加；信用卡还款为 DEBIT，欠款减少。
 
+`ADJUSTMENT` 分录的 `balanceAfterCents` 保存该次调整的逻辑目标余额（信用卡为调整后欠款），
+而不是历史调整被再次编辑时叠加后续交易后的当前余额；账户当前值始终以 `accounts.balance_cents` 为准。
+
 ### 2.4 往来对象与债务
 
 ```
@@ -348,6 +351,10 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 - 差额 > 0：生成一条 DEBIT 分录，`amountCents = 差额`，`balanceAfterCents = 目标余额`。
 - 差额 < 0：生成一条 CREDIT 分录，`amountCents = |差额|`，`balanceAfterCents = 目标余额`。
 - 差额 = 0：拒绝保存并提示无需调整。
+
+修改历史余额调整时，以原调整分录的目标余额与写入前余额推导基准，新差额只改变
+“目标的变化量”，保留调整之后其他交易的净影响；同一账户内使用原基准，换账户则
+按新账户当前余额重新对账。
 
 `ADJUSTMENT` 仅用于对账，不计入收支统计。
 
