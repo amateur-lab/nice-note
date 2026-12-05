@@ -47,4 +47,8 @@ interface ProjectDao {
 
     @Query("UPDATE projects SET name = :name, enabled = :enabled WHERE id = :id")
     suspend fun update(id: String, name: String, enabled: Boolean): Int
+
+    /** v2 备份恢复前清空项目；必须先于分类删除。 */
+    @Query("DELETE FROM projects")
+    suspend fun deleteAll(): Int
 }

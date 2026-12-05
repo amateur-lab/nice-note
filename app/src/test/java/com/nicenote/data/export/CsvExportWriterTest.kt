@@ -1,63 +1,48 @@
 package com.nicenote.data.export
 
-import com.nicenote.data.local.model.ExportRow
-import com.nicenote.domain.model.AccountType
-import com.nicenote.domain.model.Category
-import com.nicenote.domain.model.EntryDirection
-import com.nicenote.domain.model.SemanticType
+import com.nicenote.data.backup.BackupTestFixtures
+import com.nicenote.data.importer.CsvParser
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CsvExportWriterTest {
 
-    private fun row(
-        groupId: String = "2026-12-05-14-30-00-01",
-        semanticType: SemanticType = SemanticType.EXPENSE,
-        accountName: String = "招商银行借记卡",
-        accountType: AccountType = AccountType.BANK_DEBIT,
-        direction: EntryDirection = EntryDirection.CREDIT,
-        amountCents: Long = 3_500L,
-        category: Category = Category.EXPENSE,
-        subCategoryId: String? = "food",
-        projectId: String? = null,
-        projectName: String? = null,
-        note: String = "午饭",
-        counterpartyName: String? = null,
-        linkedGroupId: String? = null,
-        balanceAfterCents: Long = 120_000L,
-        dueDateEpoch: Long? = null,
-    ) = ExportRow(
-        groupId = groupId,
-        timestampText = "2026-12-05-14-30-00-01",
-        semanticType = semanticType,
-        accountName = accountName,
-        accountType = accountType,
-        direction = direction,
-        amountCents = amountCents,
-        category = category,
-        subCategoryId = subCategoryId,
-        projectId = projectId,
-        projectName = projectName,
-        note = note,
-        counterpartyName = counterpartyName,
-        linkedGroupId = linkedGroupId,
-        balanceAfterCents = balanceAfterCents,
-        dueDateEpoch = dueDateEpoch,
-    )
+    private val headerIndex: Map<String, Int> =
+        CsvExportWriter.HEADER.withIndex().associate { it.value to it.index }
+
+    private fun field(row: List<String>, name: String): String =
+        row[headerIndex.getValue(name)]
+
+    private fun dataRows(csv: String): List<List<String>> =
+        CsvParser.parse(csv).drop(1).map { it.fields }
+
+    private fun findByType(rows: List<List<String>>, type: String): List<List<String>> =
+        rows.filter { field(it, "record_type") == type }
+
+    private fun findById(
+        rows: List<List<String>>,
+        type: String,
+        id: String,
+    ): List<String> = rows.single {
+        field(it, "record_type") == type && field(it, "id") == id
+    }
 
     @Test
-    fun `empty export starts with utf8 bom and header only`() {
-        val expectedHeader = "group_id,timestamp,semantic_type,account_name,account_type," +
-            "direction,amount,category,sub_category,project,counterparty,note," +
-            "linked_group_id,balance_after,due_date_epoch"
+    fun `empty backup starts with utf8 bom and v2 header`() {
+        val csv = CsvExportWriter.build(BackupTestFixtures.snapshot())
 
-        assertEquals("\uFEFF$expectedHeader", CsvExportWriter.build(emptyList()))
+        assertTrue(csv.startsWith(CsvExportWriter.BOM))
+        val header = CsvParser.parse(csv).first().fields
+        assertEquals(CsvExportWriter.HEADER, header)
+        assertEquals(30, header.size)
     }
 
     @Test
     fun `bom is written as utf8 bytes ef bb bf`() {
-        val bytes = CsvExportWriter.build(emptyList()).toByteArray(Charsets.UTF_8)
+        val bytes = CsvExportWriter.build(BackupTestFixtures.snapshot())
+            .toByteArray(Charsets.UTF_8)
 
         assertArrayEquals(
             byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()),
@@ -66,84 +51,108 @@ class CsvExportWriterTest {
     }
 
     @Test
-    fun `row keeps raw sub category id with label and two decimal amounts`() {
-        val csv = CsvExportWriter.build(
-            rows = listOf(row()),
-            subCategoryNames = mapOf("food" to "饮食"),
-        )
-        val dataLine = csv.substringAfter(CsvExportWriter.LINE_SEPARATOR)
+    fun `meta records version export time and partial flag`() {
+        val complete = findByType(dataRows(CsvExportWriter.build(BackupTestFixtures.snapshot())), "META")
+            .single()
+        assertEquals("2", field(complete, "format_version"))
+        assertEquals(BackupTestFixtures.EXPORTED_AT.toString(), field(complete, "exported_at_epoch"))
+        assertEquals("false", field(complete, "is_partial"))
 
-        assertEquals(
-            "2026-12-05-14-30-00-01,2026-12-05-14-30-00-01,EXPENSE," +
-                "招商银行借记卡,BANK_DEBIT,CREDIT,35.00,EXPENSE," +
-                "food(饮食),,,午饭,,1200.00,",
-            dataLine,
-        )
+        val partialCsv = CsvExportWriter.build(BackupTestFixtures.snapshot(isPartial = true))
+        val partial = findByType(dataRows(partialCsv), "META").single()
+        assertEquals("true", field(partial, "is_partial"))
     }
 
     @Test
-    fun `unknown sub category id is exported unchanged`() {
-        val line = CsvExportWriter.buildRow(
-            row(
-                semanticType = SemanticType.ADJUSTMENT,
-                accountName = "现金",
-                accountType = AccountType.CASH,
-                direction = EntryDirection.DEBIT,
-                amountCents = 5L,
-                category = Category.ADJUSTMENT,
-                subCategoryId = "custom_cat",
-                projectId = "proj-1",
-                note = "备注",
-                linkedGroupId = "g-0",
-                balanceAfterCents = -12_345L,
-            ),
-            subCategoryNames = mapOf("food" to "饮食"),
-        )
+    fun `account snapshot preserves empty accounts and credit metadata`() {
+        val rows = dataRows(CsvExportWriter.build(BackupTestFixtures.snapshot()))
 
-        assertEquals(
-            "2026-12-05-14-30-00-01,2026-12-05-14-30-00-01,ADJUSTMENT,现金,CASH,DEBIT," +
-                "0.05,ADJUSTMENT,custom_cat,proj-1,,备注,g-0,-123.45,",
-            line,
-        )
+        val bank = findById(rows, "ACCOUNT", BackupTestFixtures.BANK_ACCOUNT_ID)
+        assertEquals("工资卡", field(bank, "name"))
+        assertEquals("BANK_DEBIT", field(bank, "type"))
+        assertEquals("70.00", field(bank, "balance"))
+        assertEquals("", field(bank, "credit_limit"))
+        assertEquals("true", field(bank, "enabled"))
+        assertEquals("1", field(bank, "created_at_epoch"))
+
+        val empty = findById(rows, "ACCOUNT", BackupTestFixtures.EMPTY_ACCOUNT_ID)
+        assertEquals("0.00", field(empty, "balance"))
+
+        val card = findById(rows, "ACCOUNT", BackupTestFixtures.CARD_ACCOUNT_ID)
+        assertEquals("CREDIT", field(card, "type"))
+        assertEquals("500.00", field(card, "balance"))
+        assertEquals("5000.00", field(card, "credit_limit"))
+        assertEquals("5", field(card, "billing_day"))
+        assertEquals("20", field(card, "due_day"))
+        assertEquals("false", field(card, "enabled"))
     }
 
     @Test
-    fun `empty sub category project and linked group become empty fields`() {
-        val line = CsvExportWriter.buildRow(
-            row(subCategoryId = null, projectId = null, linkedGroupId = null),
-        )
+    fun `master data keeps unreferenced disabled categories and projects`() {
+        val rows = dataRows(CsvExportWriter.build(BackupTestFixtures.snapshot()))
 
-        val fields = splitCsvLine(line)
-        assertEquals("", fields[8])
-        assertEquals("", fields[9])
-        assertEquals("", fields[10])
-        assertEquals("", fields[12])
-        assertEquals("", fields[14])
+        val unused = findById(rows, "SUB_CATEGORY", BackupTestFixtures.UNUSED_CATEGORY_ID)
+        assertEquals("未使用分类", field(unused, "name"))
+        assertEquals("EXPENSE", field(unused, "type"))
+        assertEquals("false", field(unused, "enabled"))
+
+        val oldProject = findById(rows, "PROJECT", BackupTestFixtures.OLD_PROJECT_ID)
+        assertEquals("旧项目", field(oldProject, "name"))
+        assertEquals(BackupTestFixtures.FOOD_CATEGORY_ID, field(oldProject, "parent_id"))
+        assertEquals("false", field(oldProject, "enabled"))
+
+        val counterparty = findById(
+            rows,
+            "COUNTERPARTY",
+            BackupTestFixtures.COUNTERPARTY_ID,
+        )
+        assertEquals("张三", field(counterparty, "name"))
+        assertEquals("朋友,常联系", field(counterparty, "note"))
     }
 
     @Test
-    fun `project name counterparty and due date are exported`() {
-        val line = CsvExportWriter.buildRow(
-            row(
-                semanticType = SemanticType.DEBT_LEND,
-                category = Category.DEBT_LEND,
-                direction = EntryDirection.CREDIT,
-                projectId = "p-1",
-                projectName = "装修",
-                counterpartyName = "张三",
-                dueDateEpoch = 1_798_761_600_000L,
-            ),
-            subCategoryNames = mapOf("food" to "饮食"),
-        )
+    fun `group and entry rows carry ids timestamps and balances`() {
+        val rows = dataRows(CsvExportWriter.build(BackupTestFixtures.snapshot()))
 
-        val fields = splitCsvLine(line)
-        assertEquals("p-1(装修)", fields[9])
-        assertEquals("张三", fields[10])
-        assertEquals("1798761600000", fields[14])
+        val group = findById(rows, "GROUP", BackupTestFixtures.EXPENSE_GROUP_ID)
+        assertEquals("2025-10-01-10-00-00-00", field(group, "timestamp_text"))
+        assertEquals("1759000000000", field(group, "occurred_at_epoch"))
+        assertEquals("EXPENSE", field(group, "semantic_type"))
+        assertEquals("EXPENSE", field(group, "category"))
+        assertEquals(BackupTestFixtures.FOOD_CATEGORY_ID, field(group, "sub_category_id"))
+        assertEquals(BackupTestFixtures.MEAL_PROJECT_ID, field(group, "project_id"))
+        assertEquals("午饭", field(group, "note"))
+
+        val receive = findById(rows, "GROUP", BackupTestFixtures.RECEIVE_GROUP_ID)
+        assertEquals(BackupTestFixtures.LEND_GROUP_ID, field(receive, "linked_group_id"))
+
+        val entry = rows.single {
+            field(it, "record_type") == "ENTRY" &&
+                field(it, "group_id") == BackupTestFixtures.EXPENSE_GROUP_ID
+        }
+        assertEquals(BackupTestFixtures.BANK_ACCOUNT_ID, field(entry, "account_id"))
+        assertEquals("CREDIT", field(entry, "direction"))
+        assertEquals("30.00", field(entry, "amount"))
+        assertEquals("70.00", field(entry, "balance_after"))
     }
 
     @Test
-    fun `fields with comma quote newline or edge spaces are quoted and escaped`() {
+    fun `debt snapshot preserves settled amount and status`() {
+        val rows = dataRows(CsvExportWriter.build(BackupTestFixtures.snapshot()))
+
+        val debt = findById(rows, "DEBT", BackupTestFixtures.DEBT_ID)
+        assertEquals(BackupTestFixtures.COUNTERPARTY_ID, field(debt, "parent_id"))
+        assertEquals("LEND", field(debt, "direction"))
+        assertEquals("500.00", field(debt, "amount"))
+        assertEquals("200.00", field(debt, "settled"))
+        assertEquals(BackupTestFixtures.LEND_GROUP_ID, field(debt, "group_id"))
+        assertEquals("OPEN", field(debt, "status"))
+        assertEquals("1810000000000", field(debt, "due_date_epoch"))
+        assertEquals("买水果", field(debt, "note"))
+    }
+
+    @Test
+    fun `fields with comma quote newline or edge spaces are quoted`() {
         assertEquals("plain", CsvExportWriter.escape("plain"))
         assertEquals("\"a,b\"", CsvExportWriter.escape("a,b"))
         assertEquals("\"a\"\"b\"", CsvExportWriter.escape("a\"b"))
@@ -154,60 +163,12 @@ class CsvExportWriterTest {
     }
 
     @Test
-    fun `note with comma is quoted in assembled row`() {
-        val line = CsvExportWriter.buildRow(
-            row = row(note = "午饭,加蛋"),
-            subCategoryNames = mapOf("food" to "饮食"),
-        )
+    fun `rows are separated by crlf`() {
+        val csv = CsvExportWriter.build(BackupTestFixtures.snapshot())
 
-        assertEquals(
-            "2026-12-05-14-30-00-01,2026-12-05-14-30-00-01,EXPENSE," +
-                "招商银行借记卡,BANK_DEBIT,CREDIT,35.00,EXPENSE," +
-                "food(饮食),,,\"午饭,加蛋\",,1200.00,",
-            line,
-        )
-    }
-
-    @Test
-    fun `multiple rows are separated by crlf`() {
-        val csv = CsvExportWriter.build(
-            listOf(
-                row(groupId = "g-1", note = "第一行"),
-                row(groupId = "g-2", note = "第二行"),
-            ),
-        )
-
-        val lines = csv.substringAfter("\uFEFF").split(CsvExportWriter.LINE_SEPARATOR)
-        assertEquals(3, lines.size)
-        assertEquals("group_id", lines[0].substringBefore(","))
-        assertEquals("g-1", lines[1].substringBefore(","))
-        assertEquals("g-2", lines[2].substringBefore(","))
-    }
-
-    private fun splitCsvLine(line: String): List<String> {
-        val fields = mutableListOf<String>()
-        val current = StringBuilder()
-        var inQuotes = false
-        var index = 0
-        while (index < line.length) {
-            val char = line[index]
-            when {
-                char == '"' && inQuotes && line.getOrNull(index + 1) == '"' -> {
-                    current.append('"')
-                    index++
-                }
-
-                char == '"' -> inQuotes = !inQuotes
-                char == ',' && !inQuotes -> {
-                    fields += current.toString()
-                    current.clear()
-                }
-
-                else -> current.append(char)
-            }
-            index++
-        }
-        fields += current.toString()
-        return fields
+        assertTrue(csv.contains(CsvExportWriter.LINE_SEPARATOR))
+        val lines = csv.substringAfter(CsvExportWriter.BOM).split(CsvExportWriter.LINE_SEPARATOR)
+        assertEquals(CsvExportWriter.HEADER.joinToString(","), lines.first())
+        assertEquals("META", lines[1].substringBefore(","))
     }
 }

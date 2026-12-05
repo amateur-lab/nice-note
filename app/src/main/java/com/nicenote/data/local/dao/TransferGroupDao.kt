@@ -20,6 +20,9 @@ interface TransferGroupDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(group: TransferGroupEntity)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(groups: List<TransferGroupEntity>)
+
     @Query("SELECT * FROM transfer_groups WHERE id = :id")
     suspend fun getById(id: String): TransferGroupEntity?
 

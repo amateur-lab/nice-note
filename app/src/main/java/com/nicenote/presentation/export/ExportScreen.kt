@@ -94,7 +94,11 @@ fun ExportRoute(
         when (result) {
             is ExportResult.ExportSuccess -> Toast.makeText(
                 context,
-                "导出成功，共 ${result.rowCount} 行",
+                if (result.isPartial) {
+                    "部分导出成功，共 ${result.rowCount} 条分录；该文件不能用于恢复"
+                } else {
+                    "备份导出成功，共 ${result.rowCount} 条分录"
+                },
                 Toast.LENGTH_LONG,
             ).show()
 
@@ -124,8 +128,9 @@ fun ExportRoute(
             title = { Text(text = "确认导入") },
             text = {
                 Text(
-                    text = "导入会恢复账户余额并写入流水，要求当前账本没有流水或债务；" +
-                        "如果已有数据，导入会整体中止。是否继续？",
+                    text = "导入会用备份替换当前账户、分类、往来对象、流水与债务，" +
+                        "要求当前账本没有流水或债务；仅支持“全部”范围导出的 v2 备份。" +
+                        "是否继续？",
                 )
             },
             confirmButton = {
@@ -273,6 +278,15 @@ fun ExportScreen(
                 }
             }
 
+            if (rangeOption != ExportRangeOption.ALL) {
+                Text(
+                    text = "时间范围导出是部分备份，只包含范围内流水，不能用于导入恢复；" +
+                        "完整备份请选择“全部”。",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
             OutlinedTextField(
                 value = fileName,
                 onValueChange = onFileNameChange,
@@ -324,8 +338,9 @@ fun ExportScreen(
             }
 
             Text(
-                text = "CSV 使用 UTF-8（带 BOM）编码，以分录为行；" +
-                    "同一 group_id 的多行构成一笔完整交易。",
+                text = "CSV 为 NiceNote v2 备份格式（UTF-8 带 BOM）：包含账户、分类、" +
+                    "项目、往来对象、债务、交易组与分录；只有“全部”范围的完整备份" +
+                    "可以导入恢复。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -370,9 +385,9 @@ fun ExportScreen(
             }
 
             Text(
-                text = "仅支持 NiceNote 导出的 CSV。请使用“全部”范围导出，确保借出/借入" +
-                    "与后续收款/还款都在文件中。导入会恢复账户、分类、流水与借贷债务，" +
-                    "并要求当前账本没有流水或债务，避免余额被覆盖。",
+                text = "仅支持 NiceNote v2 完整备份。导入会用备份替换当前账户、分类、" +
+                    "项目、往来对象、流水与债务，并要求当前账本没有流水或债务；" +
+                    "旧版 CSV 与时间范围导出的部分备份不能恢复。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

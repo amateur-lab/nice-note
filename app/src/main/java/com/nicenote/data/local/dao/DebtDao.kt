@@ -16,6 +16,13 @@ interface DebtDao {
     @Insert
     suspend fun insert(debt: DebtEntity)
 
+    @Insert
+    suspend fun insertAll(debts: List<DebtEntity>)
+
+    /** v2 备份快照：全部债务，按借出/借入交易组排序。 */
+    @Query("SELECT * FROM debts ORDER BY issue_group_id ASC, id ASC")
+    suspend fun getAll(): List<DebtEntity>
+
     @Query("SELECT * FROM debts WHERE id = :id")
     suspend fun getById(id: String): DebtEntity?
 

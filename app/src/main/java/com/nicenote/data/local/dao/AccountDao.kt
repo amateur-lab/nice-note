@@ -14,7 +14,7 @@ interface AccountDao {
     @Query("SELECT * FROM accounts ORDER BY created_at ASC")
     fun observeAll(): Flow<List<AccountEntity>>
 
-    /** CSV 导入：按启用优先、创建时间排序，便于同名时复用最早的可用户。 */
+    /** v2 备份导出：按启用优先、创建时间排序，保证输出顺序稳定。 */
     @Query("SELECT * FROM accounts ORDER BY enabled DESC, created_at ASC, id ASC")
     suspend fun getAll(): List<AccountEntity>
 
@@ -44,6 +44,13 @@ interface AccountDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(account: AccountEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(accounts: List<AccountEntity>)
+
+    /** v2 备份恢复前清空现有账户；调用方必须在空流水事务内执行。 */
+    @Query("DELETE FROM accounts")
+    suspend fun deleteAll(): Int
 
     /**
      * 编辑账户资料：余额/欠款、类型与创建时间不允许通过此入口修改。

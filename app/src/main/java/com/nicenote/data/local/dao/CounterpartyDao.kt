@@ -27,6 +27,12 @@ interface CounterpartyDao {
     @Insert
     suspend fun insert(counterparty: CounterpartyEntity)
 
+    @Insert
+    suspend fun insertAll(counterparties: List<CounterpartyEntity>)
+
+    @Query("DELETE FROM counterparties")
+    suspend fun deleteAll(): Int
+
     @Query("SELECT COUNT(*) FROM counterparties")
     suspend fun count(): Int
 }

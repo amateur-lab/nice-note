@@ -18,7 +18,11 @@ import javax.inject.Inject
  * 一次性备份结果，由界面消费后清除，避免重组/旋转时重复提示。
  */
 sealed interface ExportResult {
-    data class ExportSuccess(val rowCount: Int) : ExportResult
+    data class ExportSuccess(
+        val rowCount: Int,
+        val isPartial: Boolean,
+    ) : ExportResult
+
     data class ImportSuccess(val groupCount: Int, val entryCount: Int) : ExportResult
     data class Failure(val message: String) : ExportResult
 }
@@ -45,8 +49,12 @@ class ExportViewModel @Inject constructor(
         if (state.isExporting || state.isImporting) return
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, result = null) }
+            val isPartial = startEpochMillis != null || endEpochMillis != null
             val result = try {
-                ExportResult.ExportSuccess(exportCsv(uri, startEpochMillis, endEpochMillis))
+                ExportResult.ExportSuccess(
+                    rowCount = exportCsv(uri, startEpochMillis, endEpochMillis),
+                    isPartial = isPartial,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
