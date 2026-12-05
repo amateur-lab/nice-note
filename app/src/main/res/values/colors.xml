@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 品牌色：松墨绿 = 沉稳的账本底色；米纸白 = 纸面；薄荷绿 = 折角与轻提示 -->
+    <color name="brand_pine">#175544</color>
+    <color name="brand_cream">#F6F0E1</color>
+    <color name="brand_mint">#A8D5BE</color>
+
+    <!-- 自适应图标背景层 -->
+    <color name="ic_launcher_background">#175544</color>
+</resources>

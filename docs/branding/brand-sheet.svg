@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-label="NiceNote 品牌标识与图标规范">
+  <defs>
+    <g id="mark">
+      <path d="M42,27 H63 L77,41 V70 A11,11 0 0 1 66,81 H42 A11,11 0 0 1 31,70 V38 A11,11 0 0 1 42,27 Z" fill="#F6F0E1"/>
+      <path d="M63,27 L77,41 L63,41 Z" fill="#A8D5BE"/>
+      <path d="M43,56 L51,64 L65,47" fill="none" stroke="#175544" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="badge">
+      <path d="M26,0 H82 A26,26 0 0 1 108,26 V82 A26,26 0 0 1 82,108 H26 A26,26 0 0 1 0,82 V26 A26,26 0 0 1 26,0 Z" fill="#175544"/>
+      <path d="M38,22 H66 L82,38 V74 A12,12 0 0 1 70,86 H38 A12,12 0 0 1 26,74 V34 A12,12 0 0 1 38,22 Z" fill="#F6F0E1"/>
+      <path d="M66,22 L82,38 L66,38 Z" fill="#A8D5BE"/>
+      <path d="M40,58 L50,68 L69,44" fill="none" stroke="#175544" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <clipPath id="squareClip"><rect width="160" height="160" rx="16"/></clipPath>
+    <clipPath id="circleClip"><circle cx="80" cy="80" r="80"/></clipPath>
+    <clipPath id="roundClip"><rect width="160" height="160" rx="40"/></clipPath>
+    <g id="nav-records">
+      <path d="M6,3 H18 A2,2 0 0 1 20,5 V19 A2,2 0 0 1 18,21 H6 A2,2 0 0 1 4,19 V5 A2,2 0 0 1 6,3 Z" fill="none" stroke="#175544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M8,8 H16 M8,12 H16 M8,16 H12" fill="none" stroke="#175544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="nav-overview">
+      <path d="M5,20 V13 M12,20 V9 M19,20 V7" fill="none" stroke="#175544" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="nav-export">
+      <path d="M12,15 V4 M8,8 L12,4 L16,8" fill="none" stroke="#175544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M4,15 V18 A2,2 0 0 0 6,20 H18 A2,2 0 0 0 20,18 V15" fill="none" stroke="#175544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </defs>
+
+  <rect width="1200" height="820" fill="#F4F0E6"/>
+
+  <text x="72" y="88" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="42" font-weight="700" fill="#175544" letter-spacing="0.5">NiceNote</text>
+  <text x="72" y="124" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="16" fill="#6E7C74">品牌标识与图标规范 · Brand mark &amp; icons</text>
+  <line x1="72" y1="150" x2="1128" y2="150" stroke="#D8D2C4" stroke-width="1"/>
+
+  <!-- 图标展示卡片 -->
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <!-- 方形遮罩 -->
+    <rect x="100" y="180" width="220" height="250" rx="24" fill="#FFFFFF"/>
+    <g transform="translate(130,210)">
+      <g clip-path="url(#squareClip)">
+        <rect width="160" height="160" fill="#175544"/>
+        <g transform="scale(1.4815)"><use href="#mark"/></g>
+      </g>
+    </g>
+    <text x="210" y="404" text-anchor="middle" font-size="14" fill="#6E7C74" letter-spacing="1">方形遮罩</text>
+
+    <!-- 圆形遮罩 -->
+    <rect x="360" y="180" width="220" height="250" rx="24" fill="#FFFFFF"/>
+    <g transform="translate(390,210)">
+      <g clip-path="url(#circleClip)">
+        <rect width="160" height="160" fill="#175544"/>
+        <g transform="scale(1.4815)"><use href="#mark"/></g>
+      </g>
+    </g>
+    <text x="470" y="404" text-anchor="middle" font-size="14" fill="#6E7C74" letter-spacing="1">圆形遮罩</text>
+
+    <!-- 圆角遮罩 -->
+    <rect x="620" y="180" width="220" height="250" rx="24" fill="#FFFFFF"/>
+    <g transform="translate(650,210)">
+      <g clip-path="url(#roundClip)">
+        <rect width="160" height="160" fill="#175544"/>
+        <g transform="scale(1.4815)"><use href="#mark"/></g>
+      </g>
+    </g>
+    <text x="730" y="404" text-anchor="middle" font-size="14" fill="#6E7C74" letter-spacing="1">圆角遮罩</text>
+
+    <!-- 单色主题 -->
+    <rect x="880" y="180" width="220" height="250" rx="24" fill="#FFFFFF"/>
+    <circle cx="990" cy="290" r="80" fill="#175544"/>
+    <g transform="translate(910,210) scale(1.4815)">
+      <path d="M32,56 L47,71 L76,38" fill="none" stroke="#F6F0E1" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="990" y="404" text-anchor="middle" font-size="14" fill="#6E7C74" letter-spacing="1">单色主题图标</text>
+  </g>
+
+  <!-- 应用内标识 -->
+  <rect x="72" y="470" width="488" height="190" rx="24" fill="#FFFFFF"/>
+  <g transform="translate(100,517) scale(0.8889)"><use href="#badge"/></g>
+  <text x="224" y="562" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="36" font-weight="700" fill="#175544">NiceNote</text>
+  <text x="224" y="592" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="16" fill="#6E7C74">简单记账 · 清楚每一笔</text>
+  <text x="100" y="636" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13" fill="#9AA69E" letter-spacing="1">IN-APP LOCKUP · 30dp 徽标 + 10dp 间距</text>
+
+  <!-- 导航图标 -->
+  <rect x="600" y="470" width="528" height="190" rx="24" fill="#FFFFFF"/>
+  <text x="624" y="500" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13" fill="#9AA69E" letter-spacing="1">导航图标 · 24dp / 2dp 线宽</text>
+  <g transform="translate(680,530) scale(2.3333)"><use href="#nav-records"/></g>
+  <g transform="translate(830,530) scale(2.3333)"><use href="#nav-overview"/></g>
+  <g transform="translate(980,530) scale(2.3333)"><use href="#nav-export"/></g>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="15" fill="#6E7C74" text-anchor="middle">
+    <text x="708" y="624">记账</text>
+    <text x="858" y="624">账户透视</text>
+    <text x="1008" y="624">导出备份</text>
+  </g>
+
+  <!-- 色彩 -->
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <circle cx="100" cy="735" r="18" fill="#175544"/>
+    <text x="132" y="741" font-size="15" fill="#175544">松墨绿</text>
+    <text x="132" y="761" font-size="12" fill="#9AA69E">#175544</text>
+
+    <circle cx="360" cy="735" r="18" fill="#F6F0E1" stroke="#D8D2C4"/>
+    <text x="392" y="741" font-size="15" fill="#175544">米纸白</text>
+    <text x="392" y="761" font-size="12" fill="#9AA69E">#F6F0E1</text>
+
+    <circle cx="620" cy="735" r="18" fill="#A8D5BE"/>
+    <text x="652" y="741" font-size="15" fill="#175544">薄荷绿</text>
+    <text x="652" y="761" font-size="12" fill="#9AA69E">#A8D5BE</text>
+
+    <text x="880" y="734" font-size="13" fill="#9AA69E">折角是唯一的彩色细节；主题图标只保留对勾。</text>
+    <text x="880" y="756" font-size="13" fill="#9AA69E">不添加渐变、投影、描边或文字。</text>
+  </g>
+</svg>
