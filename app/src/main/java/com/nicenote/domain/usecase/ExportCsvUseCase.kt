@@ -9,8 +9,9 @@ class ExportCsvUseCase @Inject constructor(
 ) {
 
     /**
-     * 将指定时间范围内的分录导出为 CSV，写入 SAF 返回的目标 [uri]。
-     * @return 导出的数据行数（不含表头）
+     * 将 v2 备份写入 SAF 返回的目标 [uri]；账户/主数据/债务为全量快照，
+     * 分录按指定时间范围过滤（非全部范围时文件标记为部分备份）。
+     * @return 导出的分录行数
      */
     suspend operator fun invoke(
         uri: Uri,

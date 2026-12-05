@@ -1,228 +1,221 @@
 package com.nicenote.data.importer
 
+import com.nicenote.data.backup.BackupTestFixtures
 import com.nicenote.data.export.CsvExportWriter
 import com.nicenote.data.local.model.ExportRow
 import com.nicenote.domain.exception.ImportException
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
+import com.nicenote.domain.model.DebtStatus
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.SemanticType
-import com.nicenote.domain.util.TimeUtils
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CsvImportParserTest {
 
-    private val firstEpoch = 1_798_761_600_000L
-    private val secondEpoch = firstEpoch + 1_000L
-    private val thirdEpoch = firstEpoch + 2_000L
+    private val headerIndex: Map<String, Int> =
+        CsvExportWriter.HEADER.withIndex().associate { it.value to it.index }
 
-    private fun row(
-        groupId: String,
-        epoch: Long = firstEpoch,
-        semanticType: SemanticType,
-        category: Category = Category.EXPENSE,
-        accountName: String = "现金",
-        accountType: AccountType = AccountType.CASH,
-        direction: EntryDirection = EntryDirection.CREDIT,
-        amountCents: Long = 3_500L,
-        subCategoryId: String? = null,
-        projectId: String? = null,
-        projectName: String? = null,
-        note: String = "",
-        counterpartyName: String? = null,
-        linkedGroupId: String? = null,
-        balanceAfterCents: Long = 100_000L,
-        dueDateEpoch: Long? = null,
-    ) = ExportRow(
-        groupId = groupId,
-        timestampText = TimeUtils.formatTimestampText(epoch),
-        semanticType = semanticType,
-        accountName = accountName,
-        accountType = accountType,
-        direction = direction,
-        amountCents = amountCents,
-        category = category,
-        subCategoryId = subCategoryId,
-        projectId = projectId,
-        projectName = projectName,
-        note = note,
-        counterpartyName = counterpartyName,
-        linkedGroupId = linkedGroupId,
-        balanceAfterCents = balanceAfterCents,
-        dueDateEpoch = dueDateEpoch,
-    )
+    private fun field(row: List<String>, name: String): String =
+        row[headerIndex.getValue(name)]
 
-    private fun buildCsv(rows: List<ExportRow>): String =
-        CsvExportWriter.build(
-            rows = rows,
-            subCategoryNames = mapOf("food" to "饮食"),
-        )
+    private fun recordsOf(csv: String): List<List<String>> =
+        CsvParser.parse(csv).map { it.fields }
+
+    private fun csvOf(rows: List<List<String>>): String =
+        CsvExportWriter.BOM + rows.joinToString(CsvExportWriter.LINE_SEPARATOR) { row ->
+            row.joinToString(",") { value -> CsvExportWriter.escape(value) }
+        }
+
+    private fun baseCsv(): String = CsvExportWriter.build(BackupTestFixtures.snapshot())
 
     @Test
-    fun `groups entries by group id and keeps stable timestamp order`() {
-        val csv = buildCsv(
-            listOf(
-                row(
-                    groupId = "expense-1",
-                    epoch = secondEpoch,
-                    semanticType = SemanticType.EXPENSE,
-                    category = Category.EXPENSE,
-                    subCategoryId = "food",
-                    projectId = "food_meal",
-                    projectName = "正餐",
-                    note = "午饭,加蛋",
-                ),
-                row(
-                    groupId = "transfer-1",
-                    epoch = firstEpoch,
+    fun `v2 round trip preserves snapshot including backdated account balance`() {
+        val parsed = CsvImportParser.parse(baseCsv())
+
+        assertFalse(parsed.isPartial)
+        assertEquals(BackupTestFixtures.EXPORTED_AT, parsed.exportedAtEpoch)
+
+        val bank = parsed.accounts.single { it.id == BackupTestFixtures.BANK_ACCOUNT_ID }
+        assertEquals(7_000L, bank.balanceCents)
+        val empty = parsed.accounts.single { it.id == BackupTestFixtures.EMPTY_ACCOUNT_ID }
+        assertEquals(0L, empty.balanceCents)
+        val card = parsed.accounts.single { it.id == BackupTestFixtures.CARD_ACCOUNT_ID }
+        assertEquals(AccountType.CREDIT, card.type)
+        assertEquals(50_000L, card.balanceCents)
+        assertEquals(500_000L, card.creditLimitCents)
+        assertEquals(5, card.billingDay)
+        assertEquals(20, card.dueDay)
+        assertEquals(false, card.enabled)
+
+        val unusedCategory = parsed.subCategories.single {
+            it.id == BackupTestFixtures.UNUSED_CATEGORY_ID
+        }
+        assertEquals("未使用分类", unusedCategory.name)
+        assertFalse(unusedCategory.enabled)
+
+        val oldProject = parsed.projects.single { it.id == BackupTestFixtures.OLD_PROJECT_ID }
+        assertEquals(BackupTestFixtures.FOOD_CATEGORY_ID, oldProject.subCategoryId)
+        assertFalse(oldProject.enabled)
+
+        val counterparty = parsed.counterparties.single()
+        assertEquals("朋友,常联系", counterparty.note)
+
+        val debt = parsed.debts.single()
+        assertEquals(50_000L, debt.principalCents)
+        assertEquals(20_000L, debt.settledCents)
+        assertEquals(DebtStatus.OPEN, debt.status)
+
+        assertEquals(4, parsed.groups.size)
+        assertEquals(4, parsed.entries.size)
+    }
+
+    @Test
+    fun `partial backup is parsed and marked partial`() {
+        val parsed = CsvImportParser.parse(
+            CsvExportWriter.build(BackupTestFixtures.snapshot(isPartial = true)),
+        )
+
+        assertTrue(parsed.isPartial)
+    }
+
+    @Test
+    fun `legacy v1 header is rejected with upgrade message`() {
+        val legacyHeader = listOf(
+            "group_id",
+            "timestamp",
+            "semantic_type",
+            "account_name",
+            "account_type",
+            "direction",
+            "amount",
+            "category",
+            "sub_category",
+            "project",
+            "counterparty",
+            "note",
+            "linked_group_id",
+            "balance_after",
+            "due_date_epoch",
+        ).joinToString(",")
+        val legacyRow = "g-1,2026-12-05-14-30-00-01,EXPENSE,现金,CASH,CREDIT," +
+            "35.00,EXPENSE,,,,,,1000.00,"
+
+        val error = assertThrows(ImportException::class.java) {
+            CsvImportParser.parse("$legacyHeader\r\n$legacyRow\r\n")
+        }
+
+        assertTrue(error.message.orEmpty().contains("旧版 CSV"))
+    }
+
+    @Test
+    fun `unknown header is rejected`() {
+        assertThrows(ImportException::class.java) {
+            CsvImportParser.parse("foo,bar\r\n1,2\r\n")
+        }
+    }
+
+    @Test
+    fun `entry referencing missing group is rejected`() {
+        val rows = recordsOf(baseCsv()).filterNot {
+            field(it, "record_type") == "GROUP" &&
+                field(it, "id") == BackupTestFixtures.EXPENSE_GROUP_ID
+        }
+
+        val error = assertThrows(ImportException::class.java) {
+            CsvImportParser.parse(csvOf(rows))
+        }
+        assertTrue(error.message.orEmpty().contains("分录所属交易组不存在"))
+    }
+
+    @Test
+    fun `entry referencing missing account is rejected`() {
+        val rows = recordsOf(baseCsv()).filterNot {
+            field(it, "record_type") == "ACCOUNT" &&
+                field(it, "id") == BackupTestFixtures.BANK_ACCOUNT_ID
+        }
+
+        val error = assertThrows(ImportException::class.java) {
+            CsvImportParser.parse(csvOf(rows))
+        }
+        assertTrue(error.message.orEmpty().contains("分录所属账户不存在"))
+    }
+
+    @Test
+    fun `project referencing missing sub category is rejected`() {
+        val rows = recordsOf(baseCsv()).filterNot {
+            field(it, "record_type") == "SUB_CATEGORY" &&
+                field(it, "id") == BackupTestFixtures.FOOD_CATEGORY_ID
+        }
+
+        val error = assertThrows(ImportException::class.java) {
+            CsvImportParser.parse(csvOf(rows))
+        }
+        assertTrue(error.message.orEmpty().contains("所属分类不存在"))
+    }
+
+    @Test
+    fun `duplicate account id is rejected`() {
+        val source = recordsOf(baseCsv())
+        val bank = source.first {
+            field(it, "record_type") == "ACCOUNT" &&
+                field(it, "id") == BackupTestFixtures.BANK_ACCOUNT_ID
+        }
+        val rows = source.toMutableList().apply { add(indexOf(bank), bank) }
+
+        val error = assertThrows(ImportException::class.java) {
+            CsvImportParser.parse(csvOf(rows))
+        }
+        assertTrue(error.message.orEmpty().contains("id 重复"))
+    }
+
+    @Test
+    fun `debt status inconsistent with settled amount is rejected`() {
+        val rows = recordsOf(baseCsv()).map { row ->
+            if (field(row, "record_type") == "DEBT") {
+                row.toMutableList().apply {
+                    this[headerIndex.getValue("status")] = "SETTLED"
+                }
+            } else {
+                row
+            }
+        }
+
+        val error = assertThrows(ImportException::class.java) {
+            CsvImportParser.parse(csvOf(rows))
+        }
+        assertTrue(error.message.orEmpty().contains("状态与已结清金额不匹配"))
+    }
+
+    @Test
+    fun `transfer with a single entry is rejected`() {
+        val malformed = BackupTestFixtures.snapshot().let { snapshot ->
+            snapshot.copy(
+                entries = snapshot.entries + ExportRow(
+                    groupId = "g-transfer-bad",
+                    timestampText = "2026-02-01-10-00-00-00",
+                    occurredAtEpoch = 1_770_000_000_000L,
                     semanticType = SemanticType.TRANSFER,
                     category = Category.TRANSFER,
-                    accountName = "银行",
-                    accountType = AccountType.BANK_DEBIT,
+                    subCategoryId = null,
+                    projectId = null,
+                    note = "",
+                    linkedGroupId = null,
+                    accountId = BackupTestFixtures.BANK_ACCOUNT_ID,
                     direction = EntryDirection.CREDIT,
-                    amountCents = 10_000L,
+                    amountCents = 100L,
+                    balanceAfterCents = 6_900L,
                 ),
-                row(
-                    groupId = "transfer-1",
-                    epoch = firstEpoch,
-                    semanticType = SemanticType.TRANSFER,
-                    category = Category.TRANSFER,
-                    accountName = "现金",
-                    accountType = AccountType.CASH,
-                    direction = EntryDirection.DEBIT,
-                    amountCents = 10_000L,
-                ),
-            ),
-        )
-
-        val parsed = CsvImportParser.parse(csv)
-
-        assertEquals(2, parsed.groups.size)
-        assertEquals(3, parsed.entryCount)
-        assertEquals("transfer-1", parsed.groups[0].id)
-        assertEquals(2, parsed.groups[0].entries.size)
-        val expense = parsed.groups[1]
-        assertEquals("expense-1", expense.id)
-        assertEquals("food", expense.subCategory?.id)
-        assertEquals("饮食", expense.subCategory?.name)
-        assertEquals("food_meal", expense.project?.id)
-        assertEquals("正餐", expense.project?.name)
-        assertEquals("午饭,加蛋", expense.note)
-    }
-
-    @Test
-    fun `parses debt due date and counterparty`() {
-        val csv = buildCsv(
-            listOf(
-                row(
-                    groupId = "debt-1",
-                    semanticType = SemanticType.DEBT_LEND,
-                    category = Category.DEBT_LEND,
-                    accountType = AccountType.BANK_DEBIT,
-                    counterpartyName = "张三",
-                    dueDateEpoch = 1_798_761_600_000L,
-                ),
-            ),
-        )
-
-        val group = CsvImportParser.parse(csv).groups.single()
-
-        assertEquals(SemanticType.DEBT_LEND, group.semanticType)
-        assertEquals("张三", group.counterpartyName)
-        assertEquals(1_798_761_600_000L, group.dueDateEpoch)
-    }
-
-    @Test
-    fun `old header without due date is rejected`() {
-        val oldHeader = CsvExportWriter.HEADER.dropLast(1).joinToString(",")
-        val oldRow = "g-1,2026-12-05-14-30-00-01,EXPENSE,现金,CASH,CREDIT," +
-            "35.00,EXPENSE,,,,,1000.00"
+            )
+        }
 
         val error = assertThrows(ImportException::class.java) {
-            CsvImportParser.parse("$oldHeader\r\n$oldRow\r\n")
+            CsvImportParser.parse(CsvExportWriter.build(malformed))
         }
-
-        assertEquals(
-            "CSV 表头与 NiceNote 导出格式不一致，请使用本应用当前版本导出的 CSV" +
-                "（最后一列应为 due_date_epoch）",
-            error.message,
-        )
-    }
-
-    @Test
-    fun `inconsistent fields inside one group are rejected`() {
-        val csv = buildCsv(
-            listOf(
-                row(
-                    groupId = "g-1",
-                    semanticType = SemanticType.EXPENSE,
-                    category = Category.EXPENSE,
-                    note = "第一行",
-                ),
-                row(
-                    groupId = "g-1",
-                    semanticType = SemanticType.EXPENSE,
-                    category = Category.EXPENSE,
-                    note = "第二行",
-                ),
-            ),
-        )
-
-        val error = assertThrows(ImportException::class.java) {
-            CsvImportParser.parse(csv)
-        }
-        assertEquals(true, error.message?.contains("note") == true)
-    }
-
-    @Test
-    fun `debt issue without counterparty or due date is rejected`() {
-        val csv = buildCsv(
-            listOf(
-                row(
-                    groupId = "debt-1",
-                    semanticType = SemanticType.DEBT_LEND,
-                    category = Category.DEBT_LEND,
-                ),
-            ),
-        )
-
-        assertThrows(ImportException::class.java) {
-            CsvImportParser.parse(csv)
-        }
-    }
-
-    @Test
-    fun `duplicate entry rows in one group are rejected`() {
-        val duplicate = row(
-            groupId = "g-1",
-            semanticType = SemanticType.EXPENSE,
-            category = Category.EXPENSE,
-        )
-        val csv = buildCsv(listOf(duplicate, duplicate))
-
-        assertThrows(ImportException::class.java) {
-            CsvImportParser.parse(csv)
-        }
-    }
-
-    @Test
-    fun `empty project stays null`() {
-        val csv = buildCsv(
-            listOf(
-                row(
-                    groupId = "g-1",
-                    semanticType = SemanticType.EXPENSE,
-                    category = Category.EXPENSE,
-                    subCategoryId = "food",
-                ),
-            ),
-        )
-
-        val group = CsvImportParser.parse(csv).groups.single()
-
-        assertNull(group.project)
+        assertTrue(error.message.orEmpty().contains("分录数应为 2"))
     }
 }

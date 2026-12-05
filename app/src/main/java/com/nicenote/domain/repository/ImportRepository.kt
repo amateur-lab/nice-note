@@ -6,14 +6,16 @@ import com.nicenote.domain.model.ImportSummary
 interface ImportRepository {
 
     /**
-     * 从 SAF 返回的 [uri] 读取 NiceNote 导出的 CSV，聚合后整体导入。
+     * 从 SAF 返回的 [uri] 读取 NiceNote v2 完整备份并整体恢复。
      *
      * 安全约束：
-     * - 仅支持空账本（没有交易组、分录或债务），否则整体中止；
+     * - 只接受 v2 完整备份；时间范围导出的部分备份直接拒绝；
+     * - 要求当前账本没有交易组、分录或债务，否则整体中止；
+     * - 账户、分类、项目、往来对象会被备份内容替换；
      * - 所有写入在同一个 Room 事务内完成，失败全部回滚；
-     * - 直接恢复分录 balance_after 与账户最终余额，不做业务余额校验。
+     * - 账户余额、信用卡额度/账期、债务结算状态按快照原样恢复，不做重算。
      *
-     * @param onProgress 每个交易组写入后回调 (已处理组数, 总组数)
+     * @param onProgress 导入进度回调 (已处理组数, 总组数)
      */
     suspend fun importCsv(
         uri: Uri,

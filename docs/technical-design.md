@@ -24,7 +24,7 @@ app
 | DI | Hilt 2.59.2 |
 | 异步 | Coroutines + Flow |
 | 设置 | DataStore Preferences |
-| 文件导出 | SAF `ACTION_CREATE_DOCUMENT` |
+| 文件导出/导入 | SAF `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT` |
 | 构建 | AGP 9.5.1 + Gradle 9.6.0 + JDK 17；targetSdk 37，compileSdk 37，minSdk 34 |
 
 版本链详见 `version-matrix.md`，构建时严格按该文件锁定，不自行升级。当前使用 AGP 9 内置 Kotlin（默认启用），不应用 `org.jetbrains.kotlin.android` 插件；Compose 通过 `org.jetbrains.kotlin.plugin.compose` 2.2.20 编译。
@@ -368,15 +368,55 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 - 类别统计：在同一统计区间内分别聚合 `EXPENSE` 与 `INCOME` 分录，按 subCategory 计算支出/收入占比；界面用支出/收入 Tab 切换，两个 Tab 共用同一统计区间。
 - 单账户流水：按 `ledger_entries.account_id` 与时间倒序，JOIN 交易组展示语义。
 
-## 7. CSV 导出设计
+## 7. CSV v2 备份设计
 
-- 查询时间范围内交易组及其分录，按 `occurred_at_epoch ASC, group_id, entry_id` 排序。
-- 每行一条分录。
-- 通过 SAF `ACTION_CREATE_DOCUMENT` 获取目标 `Uri`，使用 `ContentResolver.openOutputStream(uri)` 写入；不使用 MediaStore 分支。
-- 首行写 UTF-8 BOM：`\uFEFF`。
-- 金额格式：`String.format(Locale.US, "%.2f", cents / 100.0)` 仅用于展示；计算仍用分。
-- 文件名冲突由 SAF 处理。
-- 导出完成提示行数；失败保留原文件不覆盖。
+### 7.1 文件格式
+
+- 单文件 CSV，UTF-8 带 BOM（`\uFEFF`），CRLF 换行；字段按 RFC 4180 转义。
+- 首行固定表头，`record_type` 区分记录类型；未使用的列留空。
+- 金额列以两位小数文本输出（如 `123.45`），底层仍为 Long 分，使用 BigDecimal 精确换算。
+- `*_epoch` 列为 epoch 毫秒整数。
+
+表头：
+
+```
+record_type,format_version,exported_at_epoch,is_partial,id,name,type,enabled,
+balance,credit_limit,billing_day,due_day,created_at_epoch,parent_id,
+sub_category_id,project_id,group_id,account_id,timestamp_text,occurred_at_epoch,
+semantic_type,category,direction,amount,settled,balance_after,note,
+linked_group_id,due_date_epoch,status
+```
+
+记录类型：
+
+| record_type | 列语义 |
+|---|---|
+| META | `format_version=2`、`exported_at_epoch`、`is_partial` |
+| ACCOUNT | `id,name,type,enabled,balance,credit_limit,billing_day,due_day,created_at_epoch` |
+| SUB_CATEGORY | `id,name,type,enabled` |
+| PROJECT | `id,name,parent_id(=sub_category_id),enabled` |
+| COUNTERPARTY | `id,name,note` |
+| GROUP | `id,sub_category_id,project_id,timestamp_text,occurred_at_epoch,semantic_type,category,note,linked_group_id` |
+| ENTRY | `group_id,account_id,direction,amount,balance_after` |
+| DEBT | `id,parent_id(=counterparty_id),direction,amount(=principal),settled,group_id(=issue_group_id),due_date_epoch,status,note` |
+
+### 7.2 导出
+
+- 账户、分类、项目、往来对象、债务取当前全量快照；交易组与分录按交易组时间过滤，排序 `occurred_at_epoch ASC, group_id, entry_id`。
+- “全部”范围 `is_partial=false`，可恢复；“本月/自定义”范围 `is_partial=true`，仅用于查看分析，导入端拒绝。
+- GROUP 行由分录投影按 `group_id` 去重生成；应用保证每个交易组至少有一条分录。
+- 导出在单个 Room 读事务中取快照，保证账户余额与分录来自一致状态。
+- 通过 SAF `ACTION_CREATE_DOCUMENT` 获取目标 `Uri`，使用 `ContentResolver.openOutputStream(uri, "wt")` 写入；不使用 MediaStore 分支。
+- 先查询并组装完整 CSV，再打开目标文件写入；文件名冲突由 SAF 处理。
+- 导出完成提示分录行数。
+
+### 7.3 导入恢复
+
+- 仅接受 v2 完整备份：表头必须匹配，`META.format_version=2`，`is_partial=false`；旧版 v1 CSV 与部分备份直接拒绝。
+- 解析阶段校验：字段数、枚举、金额/整数格式、重复 id、启用账户名称、分类/项目名称唯一、项目归属分类、交易组/分录/债务引用、交易组分录形状、信用卡额度与账期、债务方向/状态与已结清金额一致性。
+- 导入要求当前没有交易组、分录或债务；在单个 Room 事务内先清空账户、分类、项目、往来对象，再按 ACCOUNT → SUB_CATEGORY → PROJECT → COUNTERPARTY → GROUP → ENTRY → DEBT 顺序写入。
+- 账户余额、信用卡额度/账期、账户启用状态、空账户、停用或未引用的分类/项目、债务本金/已结清/状态均按快照原样恢复，不重算余额、不重放债务。
+- 任意校验或写入失败整笔回滚；文件读取与解析在事务外进行。
 
 ## 8. UI 导航
 
@@ -399,7 +439,7 @@ MainScreen
 ## 9. 兼容与适配
 
 - targetSdk/compileSdk 37，minSdk 34；确认 Room、Compose、KSP 依赖支持 16KB 页大小。
-- 文件导出使用 SAF，不申请 `MANAGE_EXTERNAL_STORAGE`。
+- 文件导出/导入使用 SAF，不申请 `MANAGE_EXTERNAL_STORAGE`。
 - 小米 HyperOS 上测试 SAF 选择器、返回结果、后台进程被杀后的状态恢复。
 - 时间选择器使用系统组件，处理时区与夏令时；存储 epoch + 展示文本双字段。
 - 数据库 schema 导出，启用 Room Migration；v1 初始版本提供完整建表。
@@ -408,9 +448,9 @@ MainScreen
 
 | 类型 | 用例 |
 |---|---|
-| 单元测试 | 金额格式化、语义类型校验、债务结清计算、CSV 行生成、投资买卖方向映射。 |
-| DAO/事务测试 | 余额不足回滚、信用卡超额回滚、转账双分录原子性、修改回滚、信用卡还款与借入还款分离。 |
-| UI 测试 | 记账主路径、修改删除、透视筛选、导出流程。 |
+| 单元测试 | 金额格式化、语义类型校验、债务结清计算、v2 备份写入/解析往返、旧版与部分备份拒绝、投资买卖方向映射。 |
+| DAO/事务测试 | 余额不足回滚、信用卡超额回滚、转账双分录原子性、修改回滚、信用卡还款与借入还款分离、v2 导入替换主数据与后补记余额恢复。 |
+| UI 测试 | 记账主路径、修改删除、透视筛选、导出流程、完整/部分备份导入提示。 |
 | 兼容测试 | 小米17U、红米K80U，Android 17，深浅色，字体缩放。 |
 | 性能测试 | 1 万交易组列表与导出。 |
 | 数据一致性 | 随机生成 1000 笔操作后校验账户余额 = 初始 + 分录汇总。 |
@@ -418,5 +458,6 @@ MainScreen
 ## 11. 发布与后续扩展
 
 - v1 发布前完成数据库一致性自检工具：扫描 `ledger_entries` 汇总与 `accounts.balance_cents` 是否一致。
-- 后续扩展：多币种（账户增加 currency）、预算、周期记账、CSV 导入、应用锁、云备份。当前交易组+分录模型可直接支持多账户联动与报表扩展，无需推翻流水结构。
+- v2 备份格式已支持完整导出与恢复；旧版 v1 CSV 不再支持导入。
+- 后续扩展：多币种（账户增加 currency）、预算、周期记账、应用锁、云备份。当前交易组+分录模型可直接支持多账户联动与报表扩展，无需推翻流水结构。
 

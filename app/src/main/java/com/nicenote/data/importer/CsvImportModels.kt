@@ -2,47 +2,88 @@ package com.nicenote.data.importer
 
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
+import com.nicenote.domain.model.DebtDirection
+import com.nicenote.domain.model.DebtStatus
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.SemanticType
+import com.nicenote.domain.model.SubCategoryType
 
-/**
- * CSV 中带名称的主数据引用，格式为 "id(名称)" 或仅 "id"。
- * 导入时优先按名称去重，名称缺失时回退到 id。
- */
-internal data class NamedRef(
-    val id: String?,
-    val name: String?,
+internal data class BackupAccount(
+    val id: String,
+    val name: String,
+    val type: AccountType,
+    val balanceCents: Long,
+    val creditLimitCents: Long?,
+    val billingDay: Int?,
+    val dueDay: Int?,
+    val enabled: Boolean,
+    val createdAtEpoch: Long,
 )
 
-internal data class ImportEntry(
-    val lineNumber: Int,
-    val accountName: String,
-    val accountType: AccountType,
+internal data class BackupSubCategory(
+    val id: String,
+    val name: String,
+    val type: SubCategoryType,
+    val enabled: Boolean,
+)
+
+internal data class BackupProject(
+    val id: String,
+    val name: String,
+    val subCategoryId: String,
+    val enabled: Boolean,
+)
+
+internal data class BackupCounterparty(
+    val id: String,
+    val name: String,
+    val note: String,
+)
+
+internal data class BackupGroup(
+    val id: String,
+    val timestampText: String,
+    val occurredAtEpoch: Long,
+    val semanticType: SemanticType,
+    val category: Category,
+    val subCategoryId: String?,
+    val projectId: String?,
+    val note: String,
+    val linkedGroupId: String?,
+)
+
+internal data class BackupEntry(
+    val groupId: String,
+    val accountId: String,
     val direction: EntryDirection,
     val amountCents: Long,
     val balanceAfterCents: Long,
 )
 
-/**
- * 按 group_id 聚合后的完整交易组。
- */
-internal data class ImportGroup(
+internal data class BackupDebt(
     val id: String,
-    val firstLineNumber: Int,
-    val timestampText: String,
-    val occurredAtEpoch: Long,
-    val semanticType: SemanticType,
-    val category: Category,
-    val subCategory: NamedRef?,
-    val project: NamedRef?,
-    val note: String,
-    val counterpartyName: String?,
-    val linkedGroupId: String?,
+    val counterpartyId: String,
+    val direction: DebtDirection,
+    val principalCents: Long,
+    val settledCents: Long,
     val dueDateEpoch: Long?,
-    val entries: List<ImportEntry>,
+    val issueGroupId: String,
+    val status: DebtStatus,
+    val note: String,
 )
 
-internal data class ParsedImport(
-    val groups: List<ImportGroup>,
-    val entryCount: Int,
+/**
+ * v2 备份解析结果：主数据与债务为全量快照，交易组/分录按导出范围过滤。
+ * [isPartial] 为 true 时由调用方拒绝导入。
+ */
+internal data class ParsedBackup(
+    val isPartial: Boolean,
+    val exportedAtEpoch: Long,
+    val accounts: List<BackupAccount>,
+    val subCategories: List<BackupSubCategory>,
+    val projects: List<BackupProject>,
+    val counterparties: List<BackupCounterparty>,
+    val groups: List<BackupGroup>,
+    val entries: List<BackupEntry>,
+    val debts: List<BackupDebt>,
 )

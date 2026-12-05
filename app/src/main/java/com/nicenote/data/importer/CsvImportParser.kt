@@ -4,285 +4,522 @@ import com.nicenote.data.export.CsvExportWriter
 import com.nicenote.domain.exception.ImportException
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
+import com.nicenote.domain.model.DebtDirection
+import com.nicenote.domain.model.DebtStatus
 import com.nicenote.domain.model.EntryDirection
 import com.nicenote.domain.model.SemanticType
-import com.nicenote.domain.util.TimeUtils
-import java.math.BigDecimal
+import com.nicenote.domain.model.SubCategoryType
 import java.math.RoundingMode
+import java.util.Locale
 
 /**
- * 将 NiceNote 导出的 CSV 解析为按 group_id 聚合的交易组。
- * 只做格式与一致性校验，不做账户/分类/债务的主数据解析。
+ * 解析 NiceNote v2 备份 CSV。
+ *
+ * 只做格式、主数据约束与引用完整性校验；账户余额、债务结算等以快照为准，
+ * 不重算。部分导出（is_partial=true）不在解析阶段拒绝，由导入仓储给出用户提示。
  */
 internal object CsvImportParser {
 
-    private const val COL_GROUP_ID = 0
-    private const val COL_TIMESTAMP = 1
-    private const val COL_SEMANTIC_TYPE = 2
-    private const val COL_ACCOUNT_NAME = 3
-    private const val COL_ACCOUNT_TYPE = 4
-    private const val COL_DIRECTION = 5
-    private const val COL_AMOUNT = 6
-    private const val COL_CATEGORY = 7
-    private const val COL_SUB_CATEGORY = 8
-    private const val COL_PROJECT = 9
-    private const val COL_COUNTERPARTY = 10
-    private const val COL_NOTE = 11
-    private const val COL_LINKED_GROUP_ID = 12
-    private const val COL_BALANCE_AFTER = 13
-    private const val COL_DUE_DATE = 14
+    private val COLUMNS = CsvExportWriter.HEADER.withIndex()
+        .associate { (index, name) -> name to index }
 
-    fun parse(text: String): ParsedImport {
+    private val LEGACY_HEADER = listOf(
+        "group_id",
+        "timestamp",
+        "semantic_type",
+        "account_name",
+        "account_type",
+        "direction",
+        "amount",
+        "category",
+        "sub_category",
+        "project",
+        "counterparty",
+        "note",
+        "linked_group_id",
+        "balance_after",
+        "due_date_epoch",
+    )
+
+    fun parse(text: String): ParsedBackup {
         val records = CsvParser.parse(text)
         if (records.isEmpty()) {
             throw ImportException("CSV 为空，没有可导入的数据")
         }
 
         val header = records.first()
+        if (header.fields == LEGACY_HEADER) {
+            throw ImportException(
+                "这是旧版 CSV 导出，不包含账户与主数据快照，无法完整恢复；" +
+                    "请使用当前版本重新导出“全部”备份",
+            )
+        }
         if (header.fields != CsvExportWriter.HEADER) {
             throw ImportException(
-                "CSV 表头与 NiceNote 导出格式不一致，请使用本应用当前版本导出的 CSV" +
-                    "（最后一列应为 due_date_epoch）",
+                "CSV 表头不是 NiceNote v2 备份格式，请使用当前版本导出的“全部”备份",
             )
         }
 
-        val rows = records.drop(1).map(::parseRow)
-        if (rows.isEmpty()) {
-            throw ImportException("CSV 只有表头，没有可导入的数据行")
+        val dataRows = records.drop(1)
+        if (dataRows.isEmpty()) {
+            throw ImportException("CSV 只有表头，没有备份数据")
         }
 
-        val groups = rows
-            .groupBy { it.groupId }
-            .map { (groupId, groupRows) -> buildGroup(groupId, groupRows) }
-            // 事件溯源：按时间升序重放，借出/借入先于后续收款/还款。
-            .sortedWith(compareBy<ImportGroup> { it.occurredAtEpoch }.thenBy { it.id })
+        val accounts = mutableListOf<BackupAccount>()
+        val subCategories = mutableListOf<BackupSubCategory>()
+        val projects = mutableListOf<BackupProject>()
+        val counterparties = mutableListOf<BackupCounterparty>()
+        val groups = mutableListOf<BackupGroup>()
+        val entries = mutableListOf<BackupEntry>()
+        val debts = mutableListOf<BackupDebt>()
+        var meta: Meta? = null
 
-        return ParsedImport(groups = groups, entryCount = rows.size)
-    }
-
-    private fun parseRow(record: CsvRecord): RawRow {
-        if (record.fields.size != CsvExportWriter.HEADER.size) {
-            throw ImportException(
-                "第 ${record.lineNumber} 行字段数为 ${record.fields.size}，" +
-                    "应为 ${CsvExportWriter.HEADER.size} 列",
-            )
-        }
-        val fields = record.fields
-
-        val groupId = fields[COL_GROUP_ID].trim()
-        if (groupId.isEmpty()) {
-            throw ImportException("第 ${record.lineNumber} 行 group_id 为空")
-        }
-        val accountName = fields[COL_ACCOUNT_NAME].trim()
-        if (accountName.isEmpty()) {
-            throw ImportException("第 ${record.lineNumber} 行 account_name 为空")
-        }
-
-        val timestampText = fields[COL_TIMESTAMP].trim()
-        val occurredAtEpoch = try {
-            TimeUtils.parseTimestampText(timestampText)
-        } catch (e: Exception) {
-            throw ImportException(
-                "第 ${record.lineNumber} 行 timestamp 格式错误：$timestampText",
-            )
-        }
-
-        val amountCents = parseCents(fields[COL_AMOUNT], "amount", record.lineNumber)
-        if (amountCents <= 0L) {
-            throw ImportException("第 ${record.lineNumber} 行 amount 必须大于 0")
-        }
-
-        return RawRow(
-            lineNumber = record.lineNumber,
-            groupId = groupId,
-            timestampText = timestampText,
-            occurredAtEpoch = occurredAtEpoch,
-            semanticType = parseEnum(fields[COL_SEMANTIC_TYPE], "semantic_type", record),
-            accountName = accountName,
-            accountType = parseEnum(fields[COL_ACCOUNT_TYPE], "account_type", record),
-            direction = parseEnum(fields[COL_DIRECTION], "direction", record),
-            amountCents = amountCents,
-            category = parseEnum(fields[COL_CATEGORY], "category", record),
-            subCategory = parseNamedRef(fields[COL_SUB_CATEGORY]),
-            project = parseNamedRef(fields[COL_PROJECT]),
-            counterpartyName = fields[COL_COUNTERPARTY].trim().takeIf { it.isNotEmpty() },
-            note = fields[COL_NOTE],
-            linkedGroupId = fields[COL_LINKED_GROUP_ID].trim().takeIf { it.isNotEmpty() },
-            balanceAfterCents = parseCents(
-                fields[COL_BALANCE_AFTER],
-                "balance_after",
-                record.lineNumber,
-            ),
-            dueDateEpoch = parseOptionalLong(fields[COL_DUE_DATE], "due_date_epoch", record),
-        )
-    }
-
-    private fun buildGroup(groupId: String, rows: List<RawRow>): ImportGroup {
-        val first = rows.first()
-        rows.forEach { row ->
-            if (row.timestampText != first.timestampText) {
-                inconsistent(groupId, "timestamp", row.lineNumber)
-            }
-            if (row.semanticType != first.semanticType) {
-                inconsistent(groupId, "semantic_type", row.lineNumber)
-            }
-            if (row.category != first.category) {
-                inconsistent(groupId, "category", row.lineNumber)
-            }
-            if (row.subCategory != first.subCategory) {
-                inconsistent(groupId, "sub_category", row.lineNumber)
-            }
-            if (row.project != first.project) {
-                inconsistent(groupId, "project", row.lineNumber)
-            }
-            if (row.note != first.note) {
-                inconsistent(groupId, "note", row.lineNumber)
-            }
-            if (row.linkedGroupId != first.linkedGroupId) {
-                inconsistent(groupId, "linked_group_id", row.lineNumber)
-            }
-        }
-
-        val entrySignatures = rows.map { row ->
-            listOf(
-                row.accountName,
-                row.accountType.name,
-                row.direction.name,
-                row.amountCents,
-                row.balanceAfterCents,
-            )
-        }
-        if (entrySignatures.size != entrySignatures.toSet().size) {
-            throw ImportException(
-                "交易组 $groupId 存在完全重复的分录，CSV 可能被重复拼接，已中止导入",
-            )
-        }
-
-        val counterparties = rows.mapNotNull { it.counterpartyName }.distinct()
-        if (counterparties.size > 1) {
-            inconsistent(groupId, "counterparty", rows.first().lineNumber)
-        }
-        val dueDates = rows.mapNotNull { it.dueDateEpoch }.distinct()
-        if (dueDates.size > 1) {
-            inconsistent(groupId, "due_date_epoch", rows.first().lineNumber)
-        }
-        val counterpartyName = counterparties.singleOrNull()
-        val dueDateEpoch = dueDates.singleOrNull()
-
-        if (first.semanticType.isDebtType() && rows.size != 1) {
-            throw ImportException(
-                "交易组 $groupId 的借贷记录必须只有一条分录，当前为 ${rows.size} 条",
-            )
-        }
-        if (first.semanticType == SemanticType.DEBT_LEND ||
-            first.semanticType == SemanticType.DEBT_BORROW
-        ) {
-            if (counterpartyName == null) {
-                throw ImportException("交易组 $groupId 缺少往来对象，无法恢复债务")
-            }
-            if (dueDateEpoch == null || dueDateEpoch <= 0L) {
-                throw ImportException("交易组 $groupId 缺少有效约定还款日，无法恢复债务")
-            }
-        }
-
-        return ImportGroup(
-            id = groupId,
-            firstLineNumber = first.lineNumber,
-            timestampText = first.timestampText,
-            occurredAtEpoch = first.occurredAtEpoch,
-            semanticType = first.semanticType,
-            category = first.category,
-            subCategory = first.subCategory,
-            project = first.project,
-            note = first.note,
-            counterpartyName = counterpartyName,
-            linkedGroupId = first.linkedGroupId,
-            dueDateEpoch = dueDateEpoch,
-            entries = rows.map { row ->
-                ImportEntry(
-                    lineNumber = row.lineNumber,
-                    accountName = row.accountName,
-                    accountType = row.accountType,
-                    direction = row.direction,
-                    amountCents = row.amountCents,
-                    balanceAfterCents = row.balanceAfterCents,
+        dataRows.forEach { record ->
+            if (record.fields.size != CsvExportWriter.HEADER.size) {
+                throw ImportException(
+                    "第 ${record.lineNumber} 行字段数为 ${record.fields.size}，" +
+                        "应为 ${CsvExportWriter.HEADER.size} 列",
                 )
-            },
+            }
+            when (record.required("record_type")) {
+                "META" -> {
+                    if (meta != null) {
+                        throw ImportException("第 ${record.lineNumber} 行存在重复 META")
+                    }
+                    meta = parseMeta(record)
+                }
+
+                "ACCOUNT" -> accounts += parseAccount(record)
+                "SUB_CATEGORY" -> subCategories += parseSubCategory(record)
+                "PROJECT" -> projects += parseProject(record)
+                "COUNTERPARTY" -> counterparties += parseCounterparty(record)
+                "GROUP" -> groups += parseGroup(record)
+                "ENTRY" -> entries += parseEntry(record)
+                "DEBT" -> debts += parseDebt(record)
+                else -> throw ImportException(
+                    "第 ${record.lineNumber} 行 record_type 无效：" +
+                        record.required("record_type"),
+                )
+            }
+        }
+
+        val parsedMeta = meta ?: throw ImportException("备份缺少 META 记录")
+        val parsed = ParsedBackup(
+            isPartial = parsedMeta.isPartial,
+            exportedAtEpoch = parsedMeta.exportedAtEpoch,
+            accounts = accounts,
+            subCategories = subCategories,
+            projects = projects,
+            counterparties = counterparties,
+            groups = groups,
+            entries = entries,
+            debts = debts,
+        )
+        validateUniqueIds(parsed)
+        if (!parsed.isPartial) {
+            validateReferences(parsed)
+        }
+        return parsed
+    }
+
+    private fun parseMeta(record: CsvRecord): Meta {
+        val version = record.requiredLong("format_version")
+        if (version != CsvExportWriter.FORMAT_VERSION.toLong()) {
+            throw ImportException("不支持的备份格式版本：$version")
+        }
+        return Meta(
+            exportedAtEpoch = record.requiredLong("exported_at_epoch"),
+            isPartial = record.requiredBoolean("is_partial"),
         )
     }
 
-    private fun parseNamedRef(raw: String): NamedRef? {
-        val value = raw.trim()
-        if (value.isEmpty()) return null
-        val open = value.indexOf('(')
-        val close = value.lastIndexOf(')')
-        if (open > 0 && close == value.length - 1 && close > open) {
-            val id = value.substring(0, open).trim().takeIf { it.isNotEmpty() }
-            val name = value.substring(open + 1, close).trim().takeIf { it.isNotEmpty() }
-            return NamedRef(id = id, name = name)
+    private fun parseAccount(record: CsvRecord): BackupAccount {
+        val id = record.required("id")
+        val name = record.required("name")
+        val type = record.requiredEnum<AccountType>("type", "account type")
+        val balanceCents = record.requiredCents("balance")
+        if (balanceCents < 0) {
+            throw ImportException("第 ${record.lineNumber} 行账户 $id 的余额不能为负")
         }
-        return NamedRef(id = value, name = null)
+        val creditLimitCents = record.optionalCents("credit_limit")
+        val billingDay = record.optionalDay("billing_day")
+        val dueDay = record.optionalDay("due_day")
+        if (type == AccountType.CREDIT) {
+            if (creditLimitCents == null || creditLimitCents < 0) {
+                throw ImportException("第 ${record.lineNumber} 行信用卡 $id 缺少有效额度")
+            }
+            // 早期版本曾允许初始欠款超过额度；历史备份按快照恢复，不据此拒绝。
+            if (billingDay == null || dueDay == null) {
+                throw ImportException("第 ${record.lineNumber} 行信用卡 $id 缺少账单日/还款日")
+            }
+        } else if (creditLimitCents != null || billingDay != null || dueDay != null) {
+            throw ImportException(
+                "第 ${record.lineNumber} 行账户 $id 不是信用卡，不应包含额度或账期字段",
+            )
+        }
+        return BackupAccount(
+            id = id,
+            name = name,
+            type = type,
+            balanceCents = balanceCents,
+            creditLimitCents = creditLimitCents,
+            billingDay = billingDay,
+            dueDay = dueDay,
+            enabled = record.requiredBoolean("enabled"),
+            createdAtEpoch = record.requiredLong("created_at_epoch"),
+        )
     }
 
-    private fun parseCents(raw: String, field: String, lineNumber: Int): Long {
-        val value: BigDecimal = raw.trim().toBigDecimalOrNull()
-            ?: throw ImportException("第 $lineNumber 行 $field 不是有效金额：$raw")
-        return try {
-            value.movePointRight(2)
-                .setScale(0, RoundingMode.UNNECESSARY)
-                .longValueExact()
-        } catch (e: ArithmeticException) {
+    private fun parseSubCategory(record: CsvRecord): BackupSubCategory = BackupSubCategory(
+        id = record.required("id"),
+        name = record.required("name"),
+        type = record.requiredEnum<SubCategoryType>("type", "sub_category type"),
+        enabled = record.requiredBoolean("enabled"),
+    )
+
+    private fun parseProject(record: CsvRecord): BackupProject = BackupProject(
+        id = record.required("id"),
+        name = record.required("name"),
+        subCategoryId = record.required("parent_id"),
+        enabled = record.requiredBoolean("enabled"),
+    )
+
+    private fun parseCounterparty(record: CsvRecord): BackupCounterparty = BackupCounterparty(
+        id = record.required("id"),
+        name = record.required("name"),
+        note = record.raw("note"),
+    )
+
+    private fun parseGroup(record: CsvRecord): BackupGroup {
+        val projectId = record.optional("project_id")
+        val subCategoryId = record.optional("sub_category_id")
+        if (projectId != null && subCategoryId == null) {
             throw ImportException(
-                "第 $lineNumber 行 $field 小数位超过两位或数值超出范围：$raw",
+                "第 ${record.lineNumber} 行交易组带有项目但缺少分类",
+            )
+        }
+        val occurredAtEpoch = record.requiredLong("occurred_at_epoch")
+        if (occurredAtEpoch < 0) {
+            throw ImportException("第 ${record.lineNumber} 行交易时间不能为负")
+        }
+        return BackupGroup(
+            id = record.required("id"),
+            timestampText = record.required("timestamp_text"),
+            occurredAtEpoch = occurredAtEpoch,
+            semanticType = record.requiredEnum<SemanticType>("semantic_type", "semantic_type"),
+            category = record.requiredEnum<Category>("category", "category"),
+            subCategoryId = subCategoryId,
+            projectId = projectId,
+            note = record.raw("note"),
+            linkedGroupId = record.optional("linked_group_id"),
+        )
+    }
+
+    private fun parseEntry(record: CsvRecord): BackupEntry {
+        val amountCents = record.requiredCents("amount")
+        if (amountCents <= 0) {
+            throw ImportException("第 ${record.lineNumber} 行分录金额必须大于 0")
+        }
+        val balanceAfterCents = record.requiredCents("balance_after")
+        if (balanceAfterCents < 0) {
+            throw ImportException("第 ${record.lineNumber} 行分录余额不能为负")
+        }
+        return BackupEntry(
+            groupId = record.required("group_id"),
+            accountId = record.required("account_id"),
+            direction = record.requiredEnum<EntryDirection>("direction", "direction"),
+            amountCents = amountCents,
+            balanceAfterCents = balanceAfterCents,
+        )
+    }
+
+    private fun parseDebt(record: CsvRecord): BackupDebt {
+        val principalCents = record.requiredCents("amount")
+        if (principalCents <= 0) {
+            throw ImportException("第 ${record.lineNumber} 行债务本金必须大于 0")
+        }
+        val settledCents = record.requiredCents("settled")
+        if (settledCents < 0 || settledCents > principalCents) {
+            throw ImportException("第 ${record.lineNumber} 行债务已结清金额超出范围")
+        }
+        return BackupDebt(
+            id = record.required("id"),
+            counterpartyId = record.required("parent_id"),
+            direction = record.requiredEnum<DebtDirection>("direction", "debt direction"),
+            principalCents = principalCents,
+            settledCents = settledCents,
+            dueDateEpoch = record.optionalLong("due_date_epoch"),
+            issueGroupId = record.required("group_id"),
+            status = record.requiredEnum<DebtStatus>("status", "debt status"),
+            note = record.raw("note"),
+        )
+    }
+
+    private fun validateUniqueIds(parsed: ParsedBackup) {
+        requireUniqueIds(parsed.accounts.map { it.id }, "账户")
+        requireUniqueIds(parsed.subCategories.map { it.id }, "分类")
+        requireUniqueIds(parsed.projects.map { it.id }, "项目")
+        requireUniqueIds(parsed.counterparties.map { it.id }, "往来对象")
+        requireUniqueIds(parsed.groups.map { it.id }, "交易组")
+        requireUniqueIds(parsed.debts.map { it.id }, "债务")
+        val duplicateIssueGroup = parsed.debts
+            .groupingBy { it.issueGroupId }
+            .eachCount()
+            .extractDuplicate()
+        if (duplicateIssueGroup != null) {
+            throw ImportException("债务 issue_group_id 重复：$duplicateIssueGroup")
+        }
+
+        val duplicateAccountName = parsed.accounts
+            .filter { it.enabled }
+            .groupingBy { it.name }
+            .eachCount()
+            .extractDuplicate()
+        if (duplicateAccountName != null) {
+            throw ImportException("启用账户名称重复：$duplicateAccountName")
+        }
+
+        val duplicateSubCategory = parsed.subCategories
+            .groupingBy { it.type to it.name }
+            .eachCount()
+            .extractDuplicate()
+        if (duplicateSubCategory != null) {
+            throw ImportException("分类名称重复：${duplicateSubCategory.second}")
+        }
+
+        val duplicateProject = parsed.projects
+            .groupingBy { it.subCategoryId to it.name }
+            .eachCount()
+            .extractDuplicate()
+        if (duplicateProject != null) {
+            throw ImportException("项目名称重复：${duplicateProject.second}")
+        }
+    }
+
+    private fun validateReferences(parsed: ParsedBackup) {
+        val subCategoryIds = parsed.subCategories.map { it.id }.toSet()
+        val projectById = parsed.projects.associateBy { it.id }
+        parsed.projects.forEach { project ->
+            if (project.subCategoryId !in subCategoryIds) {
+                throw ImportException(
+                    "项目 ${project.id} 所属分类不存在：${project.subCategoryId}",
+                )
+            }
+        }
+
+        val groupById = parsed.groups.associateBy { it.id }
+        val accountIds = parsed.accounts.map { it.id }.toSet()
+        val entriesByGroup = parsed.entries.groupBy { it.groupId }
+
+        parsed.groups.forEach { group ->
+            group.subCategoryId?.let { id ->
+                if (id !in subCategoryIds) {
+                    throw ImportException("交易组 ${group.id} 的分类不存在：$id")
+                }
+            }
+            group.projectId?.let { id ->
+                val project = projectById[id]
+                    ?: throw ImportException("交易组 ${group.id} 的项目不存在：$id")
+                if (project.subCategoryId != group.subCategoryId) {
+                    throw ImportException("交易组 ${group.id} 的项目与分类不匹配")
+                }
+            }
+            val groupEntries = entriesByGroup[group.id].orEmpty()
+            if (groupEntries.isEmpty()) {
+                throw ImportException("交易组 ${group.id} 没有分录")
+            }
+            validateGroupShape(group, groupEntries)
+        }
+
+        parsed.entries.forEach { entry ->
+            if (entry.groupId !in groupById) {
+                throw ImportException("分录所属交易组不存在：${entry.groupId}")
+            }
+            if (entry.accountId !in accountIds) {
+                throw ImportException("分录所属账户不存在：${entry.accountId}")
+            }
+        }
+
+        val counterpartyIds = parsed.counterparties.map { it.id }.toSet()
+        val debtByIssueGroup = parsed.debts.associateBy { it.issueGroupId }
+        parsed.debts.forEach { debt ->
+            if (debt.counterpartyId !in counterpartyIds) {
+                throw ImportException(
+                    "债务 ${debt.id} 的往来对象不存在：${debt.counterpartyId}",
+                )
+            }
+            val issueGroup = groupById[debt.issueGroupId]
+                ?: throw ImportException(
+                    "债务 ${debt.id} 的借出/借入交易组不存在：${debt.issueGroupId}",
+                )
+            val expectedSemantic = when (debt.direction) {
+                DebtDirection.LEND -> SemanticType.DEBT_LEND
+                DebtDirection.BORROW -> SemanticType.DEBT_BORROW
+            }
+            if (issueGroup.semanticType != expectedSemantic) {
+                throw ImportException("债务 ${debt.id} 的方向与交易组不匹配")
+            }
+            val expectedStatus = if (debt.settledCents >= debt.principalCents) {
+                DebtStatus.SETTLED
+            } else {
+                DebtStatus.OPEN
+            }
+            if (debt.status != expectedStatus) {
+                throw ImportException("债务 ${debt.id} 的状态与已结清金额不匹配")
+            }
+        }
+
+        // 借出/借入交易组必须对应一笔债务。
+        parsed.groups
+            .filter {
+                it.semanticType == SemanticType.DEBT_LEND ||
+                    it.semanticType == SemanticType.DEBT_BORROW
+            }
+            .forEach { group ->
+                if (debtByIssueGroup[group.id] == null) {
+                    throw ImportException("借出/借入交易组 ${group.id} 缺少债务记录")
+                }
+            }
+
+        // 收款/还款必须能回指到方向匹配的债务；退款允许原支出已被删除，因此不强制。
+        parsed.groups
+            .filter {
+                it.semanticType == SemanticType.DEBT_RECEIVE ||
+                    it.semanticType == SemanticType.DEBT_REPAY
+            }
+            .forEach { group ->
+                val linkedGroupId = group.linkedGroupId
+                    ?: throw ImportException("交易组 ${group.id} 缺少关联债务")
+                val linkedDebt = debtByIssueGroup[linkedGroupId]
+                    ?: throw ImportException(
+                        "交易组 ${group.id} 关联的债务不存在：$linkedGroupId",
+                    )
+                val expectedDirection = when (group.semanticType) {
+                    SemanticType.DEBT_RECEIVE -> DebtDirection.LEND
+                    SemanticType.DEBT_REPAY -> DebtDirection.BORROW
+                    else -> error("非收款/还款交易组")
+                }
+                if (linkedDebt.direction != expectedDirection) {
+                    throw ImportException("交易组 ${group.id} 关联的债务方向不匹配")
+                }
+            }
+    }
+
+    private fun validateGroupShape(
+        group: BackupGroup,
+        entries: List<BackupEntry>,
+    ) {
+        val expectedEntryCount = when (group.semanticType) {
+            SemanticType.TRANSFER,
+            SemanticType.INVEST_TRANSFER,
+            SemanticType.CREDIT_CARD_REPAY -> 2
+
+            SemanticType.INCOME,
+            SemanticType.EXPENSE,
+            SemanticType.DEBT_LEND,
+            SemanticType.DEBT_BORROW,
+            SemanticType.DEBT_RECEIVE,
+            SemanticType.DEBT_REPAY,
+            SemanticType.REFUND,
+            SemanticType.INVEST_TRADE,
+            SemanticType.ADJUSTMENT -> 1
+        }
+        if (entries.size != expectedEntryCount) {
+            throw ImportException(
+                "交易组 ${group.id} 的分录数应为 $expectedEntryCount，当前为 ${entries.size}",
+            )
+        }
+        if (expectedEntryCount == 2) {
+            val credit = entries.firstOrNull { it.direction == EntryDirection.CREDIT }
+            val debit = entries.firstOrNull { it.direction == EntryDirection.DEBIT }
+            if (credit == null || debit == null || credit.amountCents != debit.amountCents) {
+                throw ImportException("交易组 ${group.id} 的转出/转入分录不匹配")
+            }
+        }
+    }
+
+    private fun requireUniqueIds(ids: List<String>, label: String) {
+        val seen = HashSet<String>()
+        ids.forEach { id ->
+            if (!seen.add(id)) {
+                throw ImportException("$label id 重复：$id")
+            }
+        }
+    }
+
+    private fun <T> Map<T, Int>.extractDuplicate(): T? =
+        entries.firstOrNull { it.value > 1 }?.key
+
+    private fun CsvRecord.raw(column: String): String = fields[COLUMNS.getValue(column)]
+
+    private fun CsvRecord.required(column: String): String =
+        raw(column).trim().takeIf { it.isNotEmpty() }
+            ?: throw ImportException("第 $lineNumber 行 $column 不能为空")
+
+    private fun CsvRecord.optional(column: String): String? =
+        raw(column).trim().takeIf { it.isNotEmpty() }
+
+    private fun CsvRecord.requiredLong(column: String): Long {
+        val value = required(column)
+        return value.toLongOrNull()
+            ?: throw ImportException("第 $lineNumber 行 $column 不是有效整数：$value")
+    }
+
+    private fun CsvRecord.optionalLong(column: String): Long? {
+        val value = optional(column) ?: return null
+        return value.toLongOrNull()
+            ?: throw ImportException("第 $lineNumber 行 $column 不是有效整数：$value")
+    }
+
+    private fun CsvRecord.requiredCents(column: String): Long =
+        parseCents(column, required(column))
+
+    private fun CsvRecord.optionalCents(column: String): Long? =
+        optional(column)?.let { parseCents(column, it) }
+
+    private fun CsvRecord.parseCents(column: String, value: String): Long {
+        val decimal = value.toBigDecimalOrNull()
+            ?: throw ImportException("第 $lineNumber 行 $column 不是有效金额：$value")
+        return try {
+            decimal.setScale(2, RoundingMode.UNNECESSARY)
+                .movePointRight(2)
+                .longValueExact()
+        } catch (_: ArithmeticException) {
+            throw ImportException(
+                "第 $lineNumber 行 $column 小数位超过两位或数值超出范围：$value",
             )
         }
     }
 
-    private fun parseOptionalLong(raw: String, field: String, record: CsvRecord): Long? {
-        val value = raw.trim()
-        if (value.isEmpty()) return null
-        return value.toLongOrNull()
-            ?: throw ImportException("第 ${record.lineNumber} 行 $field 不是有效时间戳：$raw")
+    private fun CsvRecord.optionalDay(column: String): Int? {
+        val value = optionalLong(column) ?: return null
+        if (value !in 1..28) {
+            throw ImportException("第 $lineNumber 行 $column 必须在 1-28 之间")
+        }
+        return value.toInt()
     }
 
-    private inline fun <reified T : Enum<T>> parseEnum(
-        raw: String,
-        field: String,
-        record: CsvRecord,
-    ): T = try {
-        enumValueOf<T>(raw.trim())
-    } catch (e: IllegalArgumentException) {
-        throw ImportException("第 ${record.lineNumber} 行 $field 的值无效：$raw")
+    private fun CsvRecord.requiredBoolean(column: String): Boolean =
+        when (required(column).lowercase(Locale.US)) {
+            "true" -> true
+            "false" -> false
+            else -> throw ImportException("第 $lineNumber 行 $column 必须是 true/false")
+        }
+
+    private inline fun <reified T : Enum<T>> CsvRecord.requiredEnum(
+        column: String,
+        label: String,
+    ): T {
+        val value = required(column)
+        return try {
+            enumValueOf<T>(value)
+        } catch (_: IllegalArgumentException) {
+            throw ImportException("第 $lineNumber 行 $label 的值无效：$value")
+        }
     }
 
-    private fun SemanticType.isDebtType(): Boolean =
-        this == SemanticType.DEBT_LEND ||
-            this == SemanticType.DEBT_BORROW ||
-            this == SemanticType.DEBT_RECEIVE ||
-            this == SemanticType.DEBT_REPAY
-
-    private fun inconsistent(groupId: String, field: String, lineNumber: Int): Nothing =
-        throw ImportException(
-            "交易组 $groupId 的第 $lineNumber 行 $field 与组内其他行不一致",
-        )
-
-    private data class RawRow(
-        val lineNumber: Int,
-        val groupId: String,
-        val timestampText: String,
-        val occurredAtEpoch: Long,
-        val semanticType: SemanticType,
-        val accountName: String,
-        val accountType: AccountType,
-        val direction: EntryDirection,
-        val amountCents: Long,
-        val category: Category,
-        val subCategory: NamedRef?,
-        val project: NamedRef?,
-        val counterpartyName: String?,
-        val note: String,
-        val linkedGroupId: String?,
-        val balanceAfterCents: Long,
-        val dueDateEpoch: Long?,
+    private data class Meta(
+        val exportedAtEpoch: Long,
+        val isPartial: Boolean,
     )
 }
