@@ -23,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nicenote.domain.model.DebtDirection
 import com.nicenote.presentation.account.AccountDetailRoute
 import com.nicenote.presentation.account.AccountListRoute
 import com.nicenote.presentation.category.CategoryManagementRoute
@@ -42,9 +43,13 @@ private enum class MainTab(
 
 private const val ACCOUNT_DETAIL_ROUTE = "account/{accountId}"
 private const val CATEGORY_MANAGEMENT_ROUTE = "categories"
-private const val DEBT_LIST_ROUTE = "debts"
+private const val DEBT_LIST_ROUTE = "debts?direction={direction}"
 
 private fun accountDetailRoute(accountId: String): String = "account/$accountId"
+
+/** 债务明细默认落在对应方向 Tab：应收款 → LEND，应还款 → BORROW。 */
+private fun debtListRoute(direction: DebtDirection): String =
+    "debts?direction=${direction.name}"
 
 /** 底部 Tab 切换：统一保存/恢复状态，避免重复入栈。 */
 private fun NavHostController.navigateToTab(tab: MainTab) {
@@ -109,7 +114,9 @@ fun NiceNoteApp() {
                     onAccountClick = { accountId ->
                         navController.navigate(accountDetailRoute(accountId))
                     },
-                    onDebtSummaryClick = { navController.navigate(DEBT_LIST_ROUTE) },
+                    onDebtSummaryClick = { direction ->
+                        navController.navigate(debtListRoute(direction))
+                    },
                 )
             }
             composable(MainTab.EXPORT.route) {
@@ -126,8 +133,24 @@ fun NiceNoteApp() {
             composable(CATEGORY_MANAGEMENT_ROUTE) {
                 CategoryManagementRoute(onBack = { navController.popBackStack() })
             }
-            composable(DEBT_LIST_ROUTE) {
-                DebtListRoute(onBack = { navController.popBackStack() })
+            composable(
+                route = DEBT_LIST_ROUTE,
+                arguments = listOf(
+                    navArgument("direction") {
+                        type = NavType.StringType
+                        defaultValue = DebtDirection.LEND.name
+                    },
+                ),
+            ) { entry ->
+                val initialDirection = entry.arguments
+                    ?.getString("direction")
+                    ?.let { name ->
+                        runCatching { DebtDirection.valueOf(name) }.getOrNull()
+                    }
+                DebtListRoute(
+                    initialDirection = initialDirection,
+                    onBack = { navController.popBackStack() },
+                )
             }
         }
     }
