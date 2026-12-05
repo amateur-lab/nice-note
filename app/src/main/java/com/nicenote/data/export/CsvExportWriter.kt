@@ -30,6 +30,7 @@ object CsvExportWriter {
         "note",
         "linked_group_id",
         "balance_after",
+        "due_date_epoch",
     )
 
     fun build(
@@ -56,13 +57,13 @@ object CsvExportWriter {
         row.direction.name,
         formatAmount(row.amountCents),
         row.category.name,
-        formatSubCategory(row.subCategoryId, subCategoryNames),
-        row.projectId.orEmpty(),
-        // counterparty 尚未建模，按约定留空
-        "",
+        formatNamedRef(row.subCategoryId, row.subCategoryId?.let { subCategoryNames[it] }),
+        formatNamedRef(row.projectId, row.projectName),
+        row.counterpartyName.orEmpty(),
         row.note,
         row.linkedGroupId.orEmpty(),
         formatAmount(row.balanceAfterCents),
+        row.dueDateEpoch?.toString().orEmpty(),
     ).joinToString(",") { escape(it) }
 
     /**
@@ -73,16 +74,13 @@ object CsvExportWriter {
         BigDecimal.valueOf(cents, 2).toPlainString()
 
     /**
-     * 保留原始 sub_category_id；存在显示名映射时输出 "id(名称)"，如 "food(饮食)"。
-     * 分类名称来自 sub_categories 表，改名后再次导出使用新名称。
+     * 保留原始 id；存在名称时输出 "id(名称)"，如 "food(饮食)"。
+     * 分类、项目均使用该格式，导入时优先按名称查重复用，再回退到 id。
      */
-    private fun formatSubCategory(
-        subCategoryId: String?,
-        subCategoryNames: Map<String, String>,
-    ): String {
-        if (subCategoryId.isNullOrBlank()) return ""
-        val label = subCategoryNames[subCategoryId] ?: return subCategoryId
-        return "$subCategoryId($label)"
+    private fun formatNamedRef(id: String?, name: String?): String {
+        if (id.isNullOrBlank()) return ""
+        if (name.isNullOrBlank()) return id
+        return "$id($name)"
     }
 
     fun escape(value: String): String {

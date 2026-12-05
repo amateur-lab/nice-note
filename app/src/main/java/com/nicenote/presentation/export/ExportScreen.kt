@@ -1,5 +1,6 @@
 package com.nicenote.presentation.export
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -69,6 +71,7 @@ fun ExportRoute(
     // SAF 选择器打开期间范围可能跨越进程重建，放 rememberSaveable 保证回调时范围一致。
     var pendingStartEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingEndEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingImportUri by rememberSaveable { mutableStateOf<String?>(null) }
 
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
@@ -78,18 +81,32 @@ fun ExportRoute(
         }
     }
 
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingImportUri = uri.toString()
+        }
+    }
+
     val result = uiState.result
     LaunchedEffect(result) {
         when (result) {
-            is ExportResult.Success -> Toast.makeText(
+            is ExportResult.ExportSuccess -> Toast.makeText(
                 context,
                 "导出成功，共 ${result.rowCount} 行",
                 Toast.LENGTH_LONG,
             ).show()
 
+            is ExportResult.ImportSuccess -> Toast.makeText(
+                context,
+                "导入成功：${result.groupCount} 个交易组，${result.entryCount} 条分录",
+                Toast.LENGTH_LONG,
+            ).show()
+
             is ExportResult.Failure -> Toast.makeText(
                 context,
-                "导出失败：${result.message}",
+                "操作失败：${result.message}",
                 Toast.LENGTH_LONG,
             ).show()
 
@@ -98,6 +115,35 @@ fun ExportRoute(
         if (result != null) {
             viewModel.consumeResult()
         }
+    }
+
+    val importUri = pendingImportUri
+    if (importUri != null) {
+        AlertDialog(
+            onDismissRequest = { pendingImportUri = null },
+            title = { Text(text = "确认导入") },
+            text = {
+                Text(
+                    text = "导入会恢复账户余额并写入流水，要求当前账本没有流水或债务；" +
+                        "如果已有数据，导入会整体中止。是否继续？",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImportUri = null
+                        viewModel.startImport(Uri.parse(importUri))
+                    },
+                ) {
+                    Text(text = "开始导入")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportUri = null }) {
+                    Text(text = "取消")
+                }
+            },
+        )
     }
 
     ExportScreen(
@@ -117,6 +163,18 @@ fun ExportRoute(
                 pendingEndEpoch = endEpochMillis
                 fileLauncher.launch(normalizedName)
             }
+        },
+        onImportClick = {
+            importLauncher.launch(
+                arrayOf(
+                    "text/*",
+                    "text/csv",
+                    "text/comma-separated-values",
+                    "application/csv",
+                    "application/vnd.ms-excel",
+                    "application/octet-stream",
+                ),
+            )
         },
     )
 }
@@ -138,9 +196,11 @@ fun ExportScreen(
         endEpochMillis: Long?,
         fileName: String,
     ) -> Unit,
+    onImportClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var datePickerTarget by rememberSaveable { mutableStateOf<DatePickerTarget?>(null) }
+    val isBusy = uiState.isExporting || uiState.isImporting
 
     val resolvedRange = resolveExportTimeRange(
         option = rangeOption,
@@ -153,7 +213,7 @@ fun ExportScreen(
         null
     }
     val fileNameBlank = fileName.isBlank()
-    val canExport = !uiState.isExporting && !fileNameBlank && resolvedRange != null
+    val canExport = !isBusy && !fileNameBlank && resolvedRange != null
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -179,7 +239,7 @@ fun ExportScreen(
                         selected = rangeOption == option,
                         onClick = { onRangeOptionChange(option) },
                         label = { Text(text = option.label) },
-                        enabled = !uiState.isExporting,
+                        enabled = !isBusy,
                     )
                 }
             }
@@ -193,14 +253,14 @@ fun ExportScreen(
                         label = "开始日期",
                         date = customStartDate,
                         onClick = { datePickerTarget = DatePickerTarget.START },
-                        enabled = !uiState.isExporting,
+                        enabled = !isBusy,
                         modifier = Modifier.weight(1f),
                     )
                     DateField(
                         label = "结束日期",
                         date = customEndDate,
                         onClick = { datePickerTarget = DatePickerTarget.END },
-                        enabled = !uiState.isExporting,
+                        enabled = !isBusy,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -228,7 +288,7 @@ fun ExportScreen(
                         },
                     )
                 },
-                enabled = !uiState.isExporting,
+                enabled = !isBusy,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -266,6 +326,53 @@ fun ExportScreen(
             Text(
                 text = "CSV 使用 UTF-8（带 BOM）编码，以分录为行；" +
                     "同一 group_id 的多行构成一笔完整交易。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(modifier = Modifier.size(8.dp))
+
+            Text(
+                text = "导入备份",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            OutlinedButton(
+                onClick = onImportClick,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "选择 CSV 文件导入")
+            }
+
+            if (uiState.isImporting) {
+                if (uiState.importTotalGroups > 0) {
+                    LinearProgressIndicator(
+                        progress = {
+                            uiState.importProcessedGroups.toFloat() /
+                                uiState.importTotalGroups.toFloat()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "正在导入 ${uiState.importProcessedGroups} / " +
+                            "${uiState.importTotalGroups} 个交易组",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = "正在解析 CSV…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Text(
+                text = "仅支持 NiceNote 导出的 CSV。请使用“全部”范围导出，确保借出/借入" +
+                    "与后续收款/还款都在文件中。导入会恢复账户、分类、流水与借贷债务，" +
+                    "并要求当前账本没有流水或债务，避免余额被覆盖。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -383,6 +490,7 @@ private fun ExportScreenPreview() {
             onCustomEndDateChange = {},
             onFileNameChange = {},
             onExportClick = { _, _, _ -> },
+            onImportClick = {},
         )
     }
 }

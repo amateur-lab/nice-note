@@ -2,6 +2,7 @@ package com.nicenote.domain.util
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -31,6 +32,18 @@ object TimeUtils {
     ): String = Instant.ofEpochMilli(epochMillis)
         .atZone(zone)
         .format(timestampFormatter)
+
+    /**
+     * 解析 BR-11 的时间文本为 epoch 毫秒，用于 CSV 导入。
+     * 文本按导出时的设备时区解释；跨时区恢复时以目标设备时区为准。
+     */
+    fun parseTimestampText(
+        text: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long = LocalDateTime.parse(text, timestampFormatter)
+        .atZone(zone)
+        .toInstant()
+        .toEpochMilli()
 
     /** 将 epoch 毫秒转换为指定时区下的自然日，用于列表按日期分组。 */
     fun toLocalDate(
