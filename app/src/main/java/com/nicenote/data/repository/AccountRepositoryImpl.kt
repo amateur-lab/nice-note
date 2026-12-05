@@ -40,6 +40,15 @@ class AccountRepositoryImpl @Inject constructor(
         }
 
     override suspend fun addAccount(account: Account) {
+        // BR-03：信用卡初始欠款不得超过额度；该约束在数据层再兜底一次。
+        if (account.type == AccountType.CREDIT) {
+            val limit = requireNotNull(account.creditLimitCents) {
+                "信用卡额度不能为空"
+            }
+            require(account.balanceCents <= limit) {
+                "信用卡初始欠款不能超过额度"
+            }
+        }
         // BR-01：账户名称在未停用账户中唯一。查重与插入必须在同一事务内完成，
         // 否则并发写入可能都通过查重。
         database.withTransaction {

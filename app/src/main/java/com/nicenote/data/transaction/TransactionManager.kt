@@ -72,8 +72,16 @@ class TransactionManager @Inject constructor(
 
             // 必须先更新余额并回读新值，再构造分录，否则 balanceAfterCents 为旧值
             val appliedEntries = effectiveEntries.map { applyEntry(it) }
-            verifyAdjustmentTarget(group, appliedEntries, adjustmentInput)
-            insertGroupAndEntries(group, appliedEntries)
+            verifyAdjustmentResult(
+                group = group,
+                appliedEntries = appliedEntries,
+                expectedBalanceCents = adjustmentInput?.targetBalanceCents,
+            )
+            insertGroupAndEntries(
+                group = group,
+                appliedEntries = appliedEntries,
+                adjustmentTargetCents = adjustmentInput?.targetBalanceCents,
+            )
             applyNewDebt(group, effectiveEntries, debtInput)
         }
     }
@@ -115,6 +123,16 @@ class TransactionManager @Inject constructor(
                 }
             }
 
+            // 修改历史余额调整时，目标余额是“当时”的余额，不能以回滚后的当前余额为基准，
+            // 否则会把调整之后发生的交易净影响一并抹掉。同一账户的历史调整需要以
+            // 原分录写入前的余额为基准；换账户时则按新账户当前余额重新对账。
+            val adjustmentBaselineCents = oldAdjustmentBaselineCents(
+                oldGroup = oldGroup,
+                oldEntries = oldEntries,
+                newGroup = newGroup,
+                adjustmentInput = adjustmentInput,
+            )
+
             // 1. 反向应用旧分录，恢复账户余额 / 信用卡欠款
             reverseAppliedEntries(oldEntries)
             // 2. 反向冲减旧债务
@@ -133,9 +151,24 @@ class TransactionManager @Inject constructor(
             // 3. 删除旧交易组及其分录
             ledgerEntryDao.deleteByGroupId(oldGroupId)
             transferGroupDao.deleteById(oldGroupId)
-            // 4. 此时旧影响已完全回滚，再按目标余额计算余额调整差额并校验新数据
+            // 4. 此时旧影响已完全回滚，再按目标余额计算余额调整差额并校验新数据。
+            //    读取回滚后的余额仅用于校验：历史调整还要叠加后续交易的净影响。
+            val restoredAdjustmentBalanceCents = if (
+                adjustmentBaselineCents != null
+            ) {
+                adjustmentInput?.accountId?.let { accountDao.getBalanceCents(it) }
+            } else {
+                null
+            }
             val effectiveEntries = if (newGroup.semanticType == SemanticType.ADJUSTMENT) {
-                listOf(buildAdjustmentEntry(newGroup, newEntries, adjustmentInput))
+                listOf(
+                    buildAdjustmentEntry(
+                        group = newGroup,
+                        entries = newEntries,
+                        adjustmentInput = adjustmentInput,
+                        baselineBalanceCents = adjustmentBaselineCents,
+                    ),
+                )
             } else {
                 require(adjustmentInput == null) { "仅余额调整需要提供目标余额" }
                 newEntries
@@ -143,8 +176,33 @@ class TransactionManager @Inject constructor(
             validate(newGroup, effectiveEntries, debtInput)
             // 5. 应用新分录并写入
             val appliedEntries = effectiveEntries.map { applyEntry(it) }
-            verifyAdjustmentTarget(newGroup, appliedEntries, adjustmentInput)
-            insertGroupAndEntries(newGroup, appliedEntries)
+            val expectedAdjustmentBalanceCents = if (
+                newGroup.semanticType == SemanticType.ADJUSTMENT
+            ) {
+                val target = requireNotNull(adjustmentInput) {
+                    "余额调整必须提供目标余额"
+                }.targetBalanceCents
+                if (adjustmentBaselineCents != null) {
+                    val restored = requireNotNull(restoredAdjustmentBalanceCents) {
+                        "余额调整账户余额读取失败"
+                    }
+                    restored + (target - adjustmentBaselineCents)
+                } else {
+                    target
+                }
+            } else {
+                null
+            }
+            verifyAdjustmentResult(
+                group = newGroup,
+                appliedEntries = appliedEntries,
+                expectedBalanceCents = expectedAdjustmentBalanceCents,
+            )
+            insertGroupAndEntries(
+                group = newGroup,
+                appliedEntries = appliedEntries,
+                adjustmentTargetCents = adjustmentInput?.targetBalanceCents,
+            )
 
             // 6. 按新交易组重建/调整债务
             val keepIssueDebt = oldIssueDebt != null &&
@@ -288,15 +346,17 @@ class TransactionManager @Inject constructor(
     }
 
     /**
-     * 余额调整：以事务内当前余额为基准计算差额，生成唯一分录。
-     * 信用卡的 balance 表示当前欠款：目标欠款增加生成 CREDIT，减少生成 DEBIT；
-     * 欠款增加受信用卡额度上限约束。
-     * 修改交易组时，本方法在旧分录回滚之后调用，因此对账基准是调整前余额。
+     * 余额调整：以基准余额计算差额，生成唯一分录。
+     * 新建调整时基准是账户当前余额；修改同一账户的历史调整时，基准是该调整
+     * 写入前的余额（由 [oldAdjustmentBaselineCents] 推导），从而保留调整之后
+     * 发生的其他交易净影响。信用卡的 balance 表示当前欠款：目标欠款增加生成
+     * CREDIT，减少生成 DEBIT；欠款增加受信用卡额度上限约束。
      */
     private suspend fun buildAdjustmentEntry(
         group: TransferGroup,
         entries: List<LedgerEntryDraft>,
         adjustmentInput: AdjustmentInput?,
+        baselineBalanceCents: Long? = null,
     ): LedgerEntryDraft {
         require(group.linkedGroupId == null) { "余额调整不能关联其他交易组" }
         require(entries.isEmpty()) { "余额调整的分录由系统根据差额自动生成" }
@@ -304,8 +364,15 @@ class TransactionManager @Inject constructor(
         require(input.targetBalanceCents >= 0) { "目标余额不能小于 0" }
 
         val account = requireAccount(input.accountId)
-        val delta = input.targetBalanceCents - account.balanceCents
-        require(delta != 0L) { "目标余额与当前余额相同，无需调整" }
+        val baseline = baselineBalanceCents ?: account.balanceCents
+        val delta = input.targetBalanceCents - baseline
+        require(delta != 0L) {
+            if (baselineBalanceCents != null) {
+                "目标余额与调整前余额相同；若要撤销该调整，请删除该记录"
+            } else {
+                "目标余额与当前余额相同，无需调整"
+            }
+        }
 
         val isCredit = account.type == AccountType.CREDIT
         if (isCredit && delta > 0) {
@@ -328,18 +395,69 @@ class TransactionManager @Inject constructor(
     }
 
     /**
-     * 余额调整的方向与目标余额是一体两面，写入后必须精确落在目标值上。
+     * 余额调整结果校验：
+     * - 新建调整、换账户或由其他类型改为调整时，写入后余额应等于目标；
+     * - 修改同一账户的历史调整时，写入后余额 = 回滚后余额 + (目标 - 调整前余额)，
+     *   即保留调整之后其他交易的净影响。
      */
-    private fun verifyAdjustmentTarget(
+    private fun verifyAdjustmentResult(
         group: TransferGroup,
         appliedEntries: List<AppliedEntry>,
-        adjustmentInput: AdjustmentInput?,
+        expectedBalanceCents: Long?,
     ) {
         if (group.semanticType != SemanticType.ADJUSTMENT) return
-        val target = requireNotNull(adjustmentInput) { "余额调整必须提供目标余额" }
-        check(appliedEntries.single().balanceAfterCents == target.targetBalanceCents) {
-            "余额调整结果与目标余额不一致"
+        val expected = requireNotNull(expectedBalanceCents) { "余额调整缺少预期余额" }
+        check(appliedEntries.single().balanceAfterCents == expected) {
+            "余额调整结果与预期余额不一致"
         }
+    }
+
+    /**
+     * 历史余额调整的写入前余额：
+     * 调整分录的 balance_after_cents 保存的是目标余额，减去该分录带来的有符号变化
+     * 即可还原调整前的余额。仅当新旧调整指向同一账户时使用；换账户时按新账户
+     * 当前余额重新对账。
+     *
+     * 注意：旧版本修改历史调整时曾按“回滚后的当前余额”计算目标，可能已经把当时
+     * 后续交易的净影响吸收进账户余额；本方法只能还原上次写入前的基准，无法恢复
+     * 更早的账户状态。
+     */
+    private suspend fun oldAdjustmentBaselineCents(
+        oldGroup: TransferGroup,
+        oldEntries: List<LedgerEntryEntity>,
+        newGroup: TransferGroup,
+        adjustmentInput: AdjustmentInput?,
+    ): Long? {
+        if (oldGroup.semanticType != SemanticType.ADJUSTMENT ||
+            newGroup.semanticType != SemanticType.ADJUSTMENT ||
+            adjustmentInput == null
+        ) {
+            return null
+        }
+        val oldEntry = oldEntries.singleOrNull() ?: return null
+        if (oldEntry.accountId != adjustmentInput.accountId) return null
+        val oldAccount = accountDao.getById(oldEntry.accountId) ?: return null
+        val signedDelta = signedBalanceDeltaCents(
+            accountType = oldAccount.type,
+            direction = oldEntry.direction,
+            amountCents = oldEntry.amountCents,
+        )
+        return oldEntry.balanceAfterCents - signedDelta
+    }
+
+    /**
+     * 分录对 balanceCents 的有符号影响：资产账户 DEBIT 增加、CREDIT 减少；
+     * 信用卡 balanceCents 表示欠款，CREDIT 增加、DEBIT 减少。
+     */
+    private fun signedBalanceDeltaCents(
+        accountType: AccountType,
+        direction: EntryDirection,
+        amountCents: Long,
+    ): Long = when {
+        accountType == AccountType.CREDIT && direction == EntryDirection.CREDIT -> amountCents
+        accountType == AccountType.CREDIT -> -amountCents
+        direction == EntryDirection.DEBIT -> amountCents
+        else -> -amountCents
     }
 
     private suspend fun validateDebtGroup(
@@ -537,6 +655,7 @@ class TransactionManager @Inject constructor(
     private suspend fun insertGroupAndEntries(
         group: TransferGroup,
         appliedEntries: List<AppliedEntry>,
+        adjustmentTargetCents: Long? = null,
     ) {
         transferGroupDao.insert(group.toEntity())
         ledgerEntryDao.insertAll(
@@ -547,7 +666,10 @@ class TransactionManager @Inject constructor(
                     accountId = applied.accountId,
                     direction = applied.direction,
                     amountCents = applied.amountCents,
-                    balanceAfterCents = applied.balanceAfterCents,
+                    // 余额调整分录保存逻辑目标余额：历史调整被修改后，当前余额可能
+                    // 还叠加了后续交易，但编辑表单需要回填“当时的目标”。其他类型
+                    // 继续保存实际写入后的余额。
+                    balanceAfterCents = adjustmentTargetCents ?: applied.balanceAfterCents,
                     occurredAtEpoch = group.occurredAtEpoch,
                 )
             },

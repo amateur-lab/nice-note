@@ -107,7 +107,7 @@ class TransactionRepositoryImpl @Inject constructor(
             null
         }
 
-        // 余额调整的单条分录写入后的余额即为目标余额（信用卡为调整后欠款）。
+        // 余额调整分录保存逻辑目标余额（信用卡为调整后欠款），用于编辑时回填。
         val targetBalanceCents = if (group.semanticType == SemanticType.ADJUSTMENT) {
             entries.single().balanceAfterCents
         } else {

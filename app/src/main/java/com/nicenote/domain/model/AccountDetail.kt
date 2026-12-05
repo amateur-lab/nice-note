@@ -10,7 +10,8 @@ data class AccountDetail(
 
 /**
  * 单账户流水条目。balanceAfterCents 为该分录写入后的账户余额
- * （信用卡为当前欠款）；subCategoryName 为分类当前名称，分类改名后历史同步展示新名。
+ * （信用卡为当前欠款）；余额调整分录保存的是逻辑目标余额。
+ * subCategoryName 为分类当前名称，分类改名后历史同步展示新名。
  */
 data class AccountLedgerEntry(
     val entryId: String,

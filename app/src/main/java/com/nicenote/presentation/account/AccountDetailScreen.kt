@@ -264,7 +264,15 @@ private fun AccountEntryRow(
     // 资产增加/欠款减少为绿色，资产减少/欠款增加为红色。
     val isFavorable = if (isCreditAccount) !increases else increases
     val amountColor = ledgerAmountColor(isFavorable)
-    val balanceLabel = if (isCreditAccount) "变更后欠款" else "变更后余额"
+    // 余额调整分录保存的是逻辑目标余额，改历史调整时当前余额还会叠加后续交易。
+    val balanceLabel = when {
+        entry.semanticType == SemanticType.ADJUSTMENT && isCreditAccount ->
+            "调整后目标欠款"
+
+        entry.semanticType == SemanticType.ADJUSTMENT -> "调整后目标余额"
+        isCreditAccount -> "变更后欠款"
+        else -> "变更后余额"
+    }
     val subtitle = buildList {
         add(entry.semanticType.displayName())
         entry.subCategoryName?.takeIf { it.isNotBlank() }?.let { add(it) }

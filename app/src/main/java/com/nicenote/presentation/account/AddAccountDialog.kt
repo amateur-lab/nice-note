@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.nicenote.domain.model.AccountType
 import com.nicenote.presentation.components.DropdownField
 import com.nicenote.presentation.theme.NiceNoteTheme
+import com.nicenote.presentation.util.formatCents
 import com.nicenote.presentation.util.parseYuanToCents
 
 private val dayOptions = (1..28).toList()
@@ -62,10 +63,13 @@ fun AddAccountDialog(
     val creditLimitCents = parseYuanToCents(creditLimitText)
     val creditLimitInvalid =
         isCreditCard && creditLimitText.isNotBlank() && creditLimitCents == null
+    // BR-03：信用卡初始欠款同样不能超过额度。
+    val creditLimitTooLow = isCreditCard && creditLimitCents != null &&
+        initialBalanceCents != null && creditLimitCents < initialBalanceCents
     val creditInfoComplete = !isCreditCard ||
         (creditLimitCents != null && billingDay != null && dueDay != null)
     val canSave = name.isNotBlank() && initialBalanceCents != null &&
-        creditInfoComplete && !isSaving
+        creditInfoComplete && !creditLimitTooLow && !isSaving
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -140,9 +144,16 @@ fun AddAccountDialog(
                         label = { Text(text = "额度（元，必填）") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = creditLimitInvalid,
+                        isError = creditLimitInvalid || creditLimitTooLow,
                         supportingText = if (creditLimitInvalid) {
                             { Text(text = "请输入不小于 0 且最多两位小数的额度") }
+                        } else if (creditLimitTooLow) {
+                            {
+                                Text(
+                                    text = "额度不能小于初始欠款 " +
+                                        formatCents(initialBalanceCents ?: 0L),
+                                )
+                            }
                         } else {
                             null
                         },

@@ -20,7 +20,8 @@ enum class EntryDirection {
 
 /**
  * 待写入的分录草稿。
- * 余额快照 balanceAfterCents 由 TransactionManager 在事务内补全，写入方不提供。
+ * 余额快照 balanceAfterCents 由 TransactionManager 在事务内补全，写入方不提供；
+ * 余额调整分录保存逻辑目标余额，便于再次编辑时回填。
  */
 data class LedgerEntryDraft(
     val accountId: String,

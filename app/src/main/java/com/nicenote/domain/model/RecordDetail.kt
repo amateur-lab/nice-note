@@ -26,6 +26,6 @@ data class RecordDetail(
     val counterpartyName: String? = null,
     val dueDateEpoch: Long? = null,
     val linkedDebt: DebtItem? = null,
-    /** 仅余额调整有值：该笔调整写入后的目标余额（信用卡为调整后欠款）。 */
+    /** 仅余额调整有值：该笔调整的逻辑目标余额（信用卡为调整后欠款）。 */
     val targetBalanceCents: Long? = null,
 )

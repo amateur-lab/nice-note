@@ -453,6 +453,141 @@ class RefundAdjustmentTransactionManagerTest {
     }
 
     @Test
+    fun updateAdjustment_withLaterTransaction_preservesItsNetEffect() = runBlocking {
+        insertAccount(ACCOUNT_ID, AccountType.BANK_DEBIT, balanceCents = 8_000L)
+        val group = adjustmentGroup("tg-adj-later")
+        transactionManager.recordGroup(
+            group = group,
+            entries = emptyList(),
+            adjustmentInput = AdjustmentInput(ACCOUNT_ID, 10_000L),
+        )
+        val income = groupOf(
+            id = "tg-income-after-adjustment",
+            semanticType = SemanticType.INCOME,
+            category = Category.INCOME,
+        )
+        transactionManager.recordGroup(
+            group = income,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.DEBIT, 5_000L),
+            ),
+        )
+        assertEquals(15_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+
+        // 只改备注、不改目标：后续收入 5_000 必须保留。
+        transactionManager.updateGroup(
+            oldGroupId = group.id,
+            newGroup = group.copy(note = "只改备注"),
+            newEntries = emptyList(),
+            adjustmentInput = AdjustmentInput(ACCOUNT_ID, 10_000L),
+        )
+        assertEquals(15_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        assertEquals(
+            10_000L,
+            database.ledgerEntryDao().getByGroupId(group.id).single().balanceAfterCents,
+        )
+
+        // 目标改为 12_000：只应增加 2_000，当前余额变为 17_000。
+        transactionManager.updateGroup(
+            oldGroupId = group.id,
+            newGroup = group.copy(note = "调整目标"),
+            newEntries = emptyList(),
+            adjustmentInput = AdjustmentInput(ACCOUNT_ID, 12_000L),
+        )
+        assertEquals(17_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        val entry = database.ledgerEntryDao().getByGroupId(group.id).single()
+        assertEquals(EntryDirection.DEBIT, entry.direction)
+        assertEquals(4_000L, entry.amountCents)
+        assertEquals(12_000L, entry.balanceAfterCents)
+    }
+
+    @Test
+    fun updateCreditCardAdjustment_withLaterRepayment_preservesItsNetEffect() = runBlocking {
+        insertAccount(ACCOUNT_ID, AccountType.BANK_DEBIT, balanceCents = 100_000L)
+        insertAccount(
+            CREDIT_CARD_ID,
+            AccountType.CREDIT,
+            balanceCents = 10_000L,
+            creditLimitCents = 500_000L,
+        )
+        val group = adjustmentGroup("tg-adj-credit-later")
+        transactionManager.recordGroup(
+            group = group,
+            entries = emptyList(),
+            adjustmentInput = AdjustmentInput(CREDIT_CARD_ID, 20_000L),
+        )
+        val repay = groupOf(
+            id = "tg-repay-after-adjustment",
+            semanticType = SemanticType.CREDIT_CARD_REPAY,
+            category = Category.CREDIT_CARD_REPAY,
+        )
+        transactionManager.recordGroup(
+            group = repay,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.CREDIT, 5_000L),
+                LedgerEntryDraft(CREDIT_CARD_ID, EntryDirection.DEBIT, 5_000L),
+            ),
+        )
+        assertEquals(15_000L, database.accountDao().getById(CREDIT_CARD_ID)?.balanceCents)
+
+        // 原目标 20_000、调整前欠款 10_000；后续还款 5_000。
+        // 目标改为 22_000 后，当前欠款应为 22_000 - 5_000 = 17_000。
+        transactionManager.updateGroup(
+            oldGroupId = group.id,
+            newGroup = group.copy(note = "调整信用卡目标"),
+            newEntries = emptyList(),
+            adjustmentInput = AdjustmentInput(CREDIT_CARD_ID, 22_000L),
+        )
+
+        assertEquals(17_000L, database.accountDao().getById(CREDIT_CARD_ID)?.balanceCents)
+        assertEquals(95_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        val entry = database.ledgerEntryDao().getByGroupId(group.id).single()
+        assertEquals(EntryDirection.CREDIT, entry.direction)
+        assertEquals(12_000L, entry.amountCents)
+        assertEquals(22_000L, entry.balanceAfterCents)
+    }
+
+    @Test
+    fun updateAdjustment_toAnotherAccount_usesNewAccountAsBaseline() = runBlocking {
+        insertAccount(ACCOUNT_ID, AccountType.BANK_DEBIT, balanceCents = 10_000L)
+        insertAccount(CASH_ID, AccountType.CASH, balanceCents = 2_000L)
+        val group = adjustmentGroup("tg-adj-switch-account")
+        transactionManager.recordGroup(
+            group = group,
+            entries = emptyList(),
+            adjustmentInput = AdjustmentInput(ACCOUNT_ID, 12_000L),
+        )
+        val income = groupOf(
+            id = "tg-income-before-account-switch",
+            semanticType = SemanticType.INCOME,
+            category = Category.INCOME,
+        )
+        transactionManager.recordGroup(
+            group = income,
+            entries = listOf(
+                LedgerEntryDraft(ACCOUNT_ID, EntryDirection.DEBIT, 3_000L),
+            ),
+        )
+        assertEquals(15_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+
+        transactionManager.updateGroup(
+            oldGroupId = group.id,
+            newGroup = group,
+            newEntries = emptyList(),
+            adjustmentInput = AdjustmentInput(CASH_ID, 5_000L),
+        )
+
+        // 原账户回滚调整、保留后续收入；新账户按自身当前余额调到目标。
+        assertEquals(13_000L, database.accountDao().getById(ACCOUNT_ID)?.balanceCents)
+        assertEquals(5_000L, database.accountDao().getById(CASH_ID)?.balanceCents)
+        val entry = database.ledgerEntryDao().getByGroupId(group.id).single()
+        assertEquals(CASH_ID, entry.accountId)
+        assertEquals(EntryDirection.DEBIT, entry.direction)
+        assertEquals(3_000L, entry.amountCents)
+        assertEquals(5_000L, entry.balanceAfterCents)
+    }
+
+    @Test
     fun updateExpenseToAdjustment_usesRestoredBalance() = runBlocking {
         insertAccount(ACCOUNT_ID, AccountType.BANK_DEBIT, balanceCents = 10_000L)
         val expenseGroup = groupOf(
