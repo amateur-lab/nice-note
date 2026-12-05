@@ -2,10 +2,6 @@ package com.nicenote.presentation.navigation
 
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -14,7 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -23,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nicenote.R
 import com.nicenote.domain.model.DebtDirection
 import com.nicenote.presentation.account.AccountDetailRoute
 import com.nicenote.presentation.account.AccountListRoute
@@ -34,11 +31,11 @@ import com.nicenote.presentation.export.ExportRoute
 private enum class MainTab(
     val route: String,
     val label: String,
-    val icon: ImageVector,
+    val iconRes: Int,
 ) {
-    RECORDS("records", "记账", Icons.Filled.Edit),
-    OVERVIEW("overview", "账户透视", Icons.Filled.Search),
-    EXPORT("export", "导出备份", Icons.Filled.Share),
+    RECORDS("records", "记账", R.drawable.ic_nav_records),
+    OVERVIEW("overview", "账户透视", R.drawable.ic_nav_overview),
+    EXPORT("export", "导出备份", R.drawable.ic_nav_export),
 }
 
 private const val ACCOUNT_DETAIL_ROUTE = "account/{accountId}"
@@ -81,7 +78,7 @@ fun NiceNoteApp() {
                             onClick = { navController.navigateToTab(tab) },
                             icon = {
                                 Icon(
-                                    imageVector = tab.icon,
+                                    painter = painterResource(tab.iconRes),
                                     contentDescription = tab.label,
                                 )
                             },
