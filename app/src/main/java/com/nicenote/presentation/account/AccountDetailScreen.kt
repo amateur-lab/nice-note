@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -43,6 +42,8 @@ import com.nicenote.domain.util.TimeUtils
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.displayName
 import com.nicenote.presentation.util.formatCents
+import com.nicenote.presentation.util.ledgerAmountColor
+import com.nicenote.presentation.util.signedAmountText
 
 @Composable
 fun AccountDetailRoute(
@@ -259,14 +260,10 @@ private fun AccountEntryRow(
     } else {
         entry.direction == EntryDirection.DEBIT
     }
-    val amountText = (if (increases) "+" else "-") + formatCents(entry.amountCents)
+    val amountText = signedAmountText(entry.amountCents, increases)
     // 资产增加/欠款减少为绿色，资产减少/欠款增加为红色。
-    val amountColor = when {
-        isCreditAccount && increases -> MaterialTheme.colorScheme.error
-        isCreditAccount -> Color(0xFF2E7D32)
-        increases -> Color(0xFF2E7D32)
-        else -> MaterialTheme.colorScheme.error
-    }
+    val isFavorable = if (isCreditAccount) !increases else increases
+    val amountColor = ledgerAmountColor(isFavorable)
     val balanceLabel = if (isCreditAccount) "变更后欠款" else "变更后余额"
     val subtitle = buildList {
         add(entry.semanticType.displayName())
