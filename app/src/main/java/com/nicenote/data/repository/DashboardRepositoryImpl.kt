@@ -2,6 +2,7 @@ package com.nicenote.data.repository
 
 import com.nicenote.data.local.dao.AccountDao
 import com.nicenote.data.local.dao.DebtDao
+import com.nicenote.data.local.dao.LedgerEntryDao
 import com.nicenote.data.local.dao.TransferGroupDao
 import com.nicenote.data.local.entity.toDomain
 import com.nicenote.data.local.model.SubCategoryTotalRow
@@ -20,6 +21,7 @@ import javax.inject.Inject
 class DashboardRepositoryImpl @Inject constructor(
     private val accountDao: AccountDao,
     private val transferGroupDao: TransferGroupDao,
+    private val ledgerEntryDao: LedgerEntryDao,
     private val debtDao: DebtDao,
 ) : DashboardRepository {
 
@@ -33,13 +35,20 @@ class DashboardRepositoryImpl @Inject constructor(
             transferGroupDao.observeIncomeBySubCategory(startEpoch, endEpoch),
         ) { expenseRows, incomeRows -> expenseRows to incomeRows }
 
-        return combine(
+        // 账户快照与“最近一笔时间”成对发射，保证账户列表与最近流水时间一致。
+        val accountSnapshot = combine(
             accountDao.observeAll(),
+            ledgerEntryDao.observeLastEntryByAccount(),
+        ) { accountEntities, lastEntryRows -> accountEntities to lastEntryRows }
+
+        return combine(
+            accountSnapshot,
             transferGroupDao.observeSemanticTotals(startEpoch, endEpoch),
             categoryTotals,
             transferGroupDao.observeInvestmentSummary(startEpoch, endEpoch),
             debtDao.observeOpenTotals(),
-        ) { accountEntities, totals, categories, investmentSummary, debtTotals ->
+        ) { accountsWithLastEntry, totals, categories, investmentSummary, debtTotals ->
+            val (accountEntities, lastEntryRows) = accountsWithLastEntry
             val incomeCents = totals
                 .firstOrNull { it.semanticType == SemanticType.INCOME }
                 ?.totalCents
@@ -64,6 +73,11 @@ class DashboardRepositoryImpl @Inject constructor(
 
             DashboardData(
                 accounts = accountEntities.map { it.toDomain() },
+                lastEntryAtEpochByAccountId = lastEntryRows.mapNotNull { row ->
+                    row.lastEntryAtEpoch?.let { lastEntryAtEpoch ->
+                        row.accountId to lastEntryAtEpoch
+                    }
+                }.toMap(),
                 periodSummary = PeriodSummary(
                     incomeCents = incomeCents,
                     // BR-07：退款冲减支出，可能出现区间净支出为负（退往期款项）

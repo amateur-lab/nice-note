@@ -8,6 +8,11 @@ package com.nicenote.domain.model
  */
 data class DashboardData(
     val accounts: List<Account>,
+    /**
+     * account_id -> 该账户最近一笔分录时间（FR-06.2）。
+     * 无分录的账户不在 Map 中，界面显示“暂无流水”。
+     */
+    val lastEntryAtEpochByAccountId: Map<String, Long> = emptyMap(),
     val periodSummary: PeriodSummary,
     val expenseCategories: List<CategoryAmount>,
     val incomeCategories: List<CategoryAmount>,
