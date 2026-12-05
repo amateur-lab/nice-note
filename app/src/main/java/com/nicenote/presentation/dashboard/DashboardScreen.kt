@@ -306,7 +306,9 @@ private fun DebtCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(onClick = onClick, modifier = modifier) {
+    // 与 NetAssetsCard/账户行保持同一套点击实现：Card 内可点击区域由
+    // Modifier.clickable 提供，避免不同 Material3 版本对 Card(onClick) 重载的差异。
+    Card(modifier = modifier.clickable(onClick = onClick)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
