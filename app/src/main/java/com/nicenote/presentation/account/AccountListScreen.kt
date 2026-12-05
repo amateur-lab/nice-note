@@ -58,6 +58,8 @@ import com.nicenote.presentation.record.RecordEditDialog
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.displayName
 import com.nicenote.presentation.util.formatCents
+import com.nicenote.presentation.util.ledgerAmountColor
+import com.nicenote.presentation.util.signedAmountText
 import kotlinx.coroutines.flow.flowOf
 
 @Composable
@@ -329,15 +331,16 @@ private fun RecentRecordRow(
             record.tradeSide == TradeSide.SELL -> "投资卖出"
         else -> record.semanticType.displayName()
     }
-    val amountText = when (record.tradeSide) {
-        TradeSide.BUY -> "-${formatCents(record.amountCents)}"
-        TradeSide.SELL -> "+${formatCents(record.amountCents)}"
-        null -> formatCents(record.amountCents)
+    val isIncrease = record.amountIncreaseOrNull()
+    val amountText = if (isIncrease == null) {
+        formatCents(record.amountCents)
+    } else {
+        signedAmountText(record.amountCents, isIncrease)
     }
-    val amountColor = when (record.tradeSide) {
-        TradeSide.BUY -> MaterialTheme.colorScheme.error
-        TradeSide.SELL -> Color(0xFF2E7D32)
-        null -> Color.Unspecified
+    val amountColor = if (isIncrease == null) {
+        Color.Unspecified
+    } else {
+        ledgerAmountColor(isIncrease)
     }
 
     Row(
@@ -374,6 +377,25 @@ private fun RecentRecordRow(
             color = amountColor,
         )
     }
+}
+
+/**
+ * 主界面流水按语义类型统一资金方向：
+ * 收入/借入/收款/退款为流入（+、绿色），支出/借出/还款/信用卡还款为流出（-、红色）。
+ * 转账、投资划转、余额调整在组内可能同时影响多个账户，保持中性不强行加符号。
+ */
+private fun RecentRecord.amountIncreaseOrNull(): Boolean? = when {
+    tradeSide == TradeSide.BUY -> false
+    tradeSide == TradeSide.SELL -> true
+    semanticType == SemanticType.INCOME -> true
+    semanticType == SemanticType.DEBT_BORROW -> true
+    semanticType == SemanticType.DEBT_RECEIVE -> true
+    semanticType == SemanticType.REFUND -> true
+    semanticType == SemanticType.EXPENSE -> false
+    semanticType == SemanticType.DEBT_LEND -> false
+    semanticType == SemanticType.DEBT_REPAY -> false
+    semanticType == SemanticType.CREDIT_CARD_REPAY -> false
+    else -> null
 }
 
 @Composable
