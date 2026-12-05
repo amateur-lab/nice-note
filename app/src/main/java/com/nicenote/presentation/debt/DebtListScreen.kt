@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,6 +47,7 @@ import com.nicenote.presentation.util.formatCents
 @Composable
 fun DebtListRoute(
     onBack: () -> Unit,
+    initialDirection: DebtDirection? = null,
     viewModel: DebtListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -50,18 +55,21 @@ fun DebtListRoute(
     DebtListScreen(
         uiState = uiState,
         onBack = onBack,
+        initialDirection = initialDirection,
     )
 }
 
 /**
  * 债务明细（FR-06.3）：应收款、应还款合计 + 未结清明细。
- * 明细按往来对象名称、到期日排序，应收/应还分开展示。
+ * 明细按往来对象名称、到期日排序，通过应收/应还 Tab 只展示对应方向，
+ * 从账户透视的债务卡片进入时直接落在该方向 Tab。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebtListScreen(
     uiState: DebtListUiState,
     onBack: () -> Unit = {},
+    initialDirection: DebtDirection? = null,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -96,6 +104,7 @@ fun DebtListScreen(
         } else {
             DebtListContent(
                 uiState = uiState,
+                initialDirection = initialDirection,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
@@ -104,11 +113,31 @@ fun DebtListScreen(
     }
 }
 
+/** 债务明细方向 Tab：只渲染对应方向的未结清明细。 */
+private enum class DebtTab(val label: String) {
+    RECEIVABLE("应收款"),
+    PAYABLE("应还款"),
+}
+
+private fun DebtDirection?.toDebtTab(): DebtTab = when (this) {
+    DebtDirection.BORROW -> DebtTab.PAYABLE
+    DebtDirection.LEND, null -> DebtTab.RECEIVABLE
+}
+
 @Composable
 private fun DebtListContent(
     uiState: DebtListUiState,
+    initialDirection: DebtDirection?,
     modifier: Modifier = Modifier,
 ) {
+    var selectedTab by rememberSaveable {
+        mutableStateOf(initialDirection.toDebtTab())
+    }
+    val visibleDebts = when (selectedTab) {
+        DebtTab.RECEIVABLE -> uiState.receivableDebts
+        DebtTab.PAYABLE -> uiState.payableDebts
+    }
+
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
@@ -122,43 +151,46 @@ private fun DebtListContent(
                 payableCount = uiState.payableDebts.size,
             )
         }
-        item(key = "receivable-header") {
-            DebtSectionHeader(
-                title = "应收款",
-                count = uiState.receivableDebts.size,
+        item(key = "debt-tabs") {
+            DebtDirectionTabs(
+                selectedTab = selectedTab,
+                onTabSelected = { selectedTab = it },
             )
         }
-        if (uiState.receivableDebts.isEmpty()) {
-            item(key = "receivable-empty") {
-                DebtEmptyHint(text = "暂无应收款")
+        item(key = "debt-section-header") {
+            DebtSectionHeader(
+                title = selectedTab.label,
+                count = visibleDebts.size,
+            )
+        }
+        if (visibleDebts.isEmpty()) {
+            item(key = "debt-empty-${selectedTab.name}") {
+                DebtEmptyHint(text = "暂无${selectedTab.label}")
             }
         } else {
             items(
-                items = uiState.receivableDebts,
-                key = { debt -> "receivable-${debt.debtId}" },
+                items = visibleDebts,
+                key = { debt -> "${selectedTab.name}-${debt.debtId}" },
             ) { debt ->
                 DebtRow(debt = debt)
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
-        item(key = "payable-header") {
-            DebtSectionHeader(
-                title = "应还款",
-                count = uiState.payableDebts.size,
+    }
+}
+
+@Composable
+private fun DebtDirectionTabs(
+    selectedTab: DebtTab,
+    onTabSelected: (DebtTab) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DebtTab.entries.forEach { tab ->
+            FilterChip(
+                selected = selectedTab == tab,
+                onClick = { onTabSelected(tab) },
+                label = { Text(text = tab.label) },
             )
-        }
-        if (uiState.payableDebts.isEmpty()) {
-            item(key = "payable-empty") {
-                DebtEmptyHint(text = "暂无应还款")
-            }
-        } else {
-            items(
-                items = uiState.payableDebts,
-                key = { debt -> "payable-${debt.debtId}" },
-            ) { debt ->
-                DebtRow(debt = debt)
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 4.dp))
-            }
         }
     }
 }

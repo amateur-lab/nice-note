@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DashboardRangeOption
+import com.nicenote.domain.model.DebtDirection
 import com.nicenote.domain.util.TimeUtils
 import com.nicenote.presentation.account.AddAccountDialog
 import com.nicenote.presentation.account.AddAccountViewModel
@@ -62,7 +63,7 @@ import java.time.ZoneOffset
 @Composable
 fun DashboardRoute(
     onAccountClick: (String) -> Unit = {},
-    onDebtSummaryClick: () -> Unit = {},
+    onDebtSummaryClick: (DebtDirection) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     addAccountViewModel: AddAccountViewModel = hiltViewModel(),
 ) {
@@ -92,7 +93,7 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit = {},
-    onDebtSummaryClick: () -> Unit = {},
+    onDebtSummaryClick: (DebtDirection) -> Unit = {},
     onAddAccountClick: () -> Unit = {},
     onRangeOptionSelected: (DashboardRangeOption) -> Unit = {},
     onCustomRangeSelected: (LocalDate, LocalDate) -> Unit = { _, _ -> },
@@ -151,7 +152,7 @@ fun DashboardScreen(
 private fun DashboardContent(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit,
-    onDebtSummaryClick: () -> Unit,
+    onDebtSummaryClick: (DebtDirection) -> Unit,
     onAddAccountClick: () -> Unit,
     onRangeOptionSelected: (DashboardRangeOption) -> Unit,
     onCustomRangeClick: () -> Unit,
@@ -264,12 +265,12 @@ private fun AssetSummaryCard(uiState: DashboardUiState) {
 /**
  * 债务汇总卡片（FR-06.3）：应收款（别人欠我）与应还款（我欠别人）合计。
  * 金额为未结清余额合计，只统计 OPEN 债务；始终为当前快照。
- * 点击进入债务明细，明细按往来对象和到期日排序。
+ * 点击进入债务明细，并直接落在对应方向 Tab。
  */
 @Composable
 private fun DebtSummaryCards(
     debtSummary: DebtSummaryUiState,
-    onDebtClick: () -> Unit,
+    onDebtClick: (DebtDirection) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -281,7 +282,7 @@ private fun DebtSummaryCards(
             amountCents = debtSummary.receivableCents,
             count = debtSummary.receivableCount,
             amountColor = MaterialTheme.colorScheme.primary,
-            onClick = onDebtClick,
+            onClick = { onDebtClick(DebtDirection.LEND) },
             modifier = Modifier.weight(1f),
         )
         DebtCard(
@@ -290,7 +291,7 @@ private fun DebtSummaryCards(
             amountCents = debtSummary.payableCents,
             count = debtSummary.payableCount,
             amountColor = MaterialTheme.colorScheme.error,
-            onClick = onDebtClick,
+            onClick = { onDebtClick(DebtDirection.BORROW) },
             modifier = Modifier.weight(1f),
         )
     }
