@@ -19,11 +19,11 @@ plugins {
 }
 
 android {
-    namespace = "com.nicenote"
+    namespace = "lab.amateur.note"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.nicenote"
+        applicationId = "lab.amateur.note"
         minSdk = 34
         targetSdk = 37
         versionCode = 1
