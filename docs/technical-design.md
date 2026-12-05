@@ -376,12 +376,13 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH','INVESTMENT') AND bala
 
 ## 6. 账户透视查询
 
-- 总资产：`SUM(balance)` where type in 借记卡、现金、投资账户现金；当前快照，不随统计区间变化。
+- 总资产：`SUM(balance)` where type in 借记卡、现金、投资账户现金；当前快照，不随收支或投资统计区间变化。
 - 总负债：信用卡 `balance` 之和 + 未结清借入债务 `principal - settled`；当前快照。
-- 统计区间：收支卡片右上角选择本月/本年/至今/自定义（DateRangePicker），仅作用于下方收支、类别与投资期间买卖；区间为 start（含）至 end（不含）。本月/本年为当前自然月/自然年，至今为全部历史至当前时刻，自定义按自然日包含首尾。
+- 收支统计区间：收支卡片右上角选择本月/本年/至今/自定义（DateRangePicker），仅作用于收支与类别；区间为 start（含）至 end（不含）。本月/本年为当前自然月/自然年，至今为全部历史至当前时刻，自定义按自然日包含首尾。
+- 投资统计区间：投资透视卡片右上角独立选择本月/本年/至今/自定义（DateRangePicker），仅作用于期间转入/转出与买入/卖出；区间口径同收支区间。两个区间互不影响，总投资资产仍为当前快照。
 - 区间收支：按 `transfer_groups.occurred_at_epoch` 过滤，`semantic_type IN (INCOME, EXPENSE, REFUND)`；退款以负支出处理，按退款自身发生时间计入区间，不回溯原支出期间（可能为负支出）。`TRANSFER`、`DEBT_*`、`CREDIT_CARD_REPAY`、`INVEST_*`、`ADJUSTMENT` 不计入收支。
-- 投资透视：所有 `INVESTMENT` 账户 `balance` 合计为总投资资产（快照）；同一统计区间内涉及 `INVESTMENT` 账户的 `TRANSFER`（兼容历史 `INVEST_TRANSFER`）分录，`DEBIT` 合计为期间转入、`CREDIT` 合计为期间转出；`INVEST_TRADE` 分录 `CREDIT` 合计为期间买入、`DEBIT` 合计为期间卖出。
-- 类别统计：在同一统计区间内分别聚合 `EXPENSE` 与 `INCOME` 分录，按 subCategory 计算支出/收入占比；界面用支出/收入 Tab 切换，两个 Tab 共用同一统计区间。退款不进入类别占比，只冲减区间支出合计。
+- 投资透视：所有 `INVESTMENT` 账户 `balance` 合计为总投资资产（快照）；在投资统计区间内，涉及 `INVESTMENT` 账户的 `TRANSFER`（兼容历史 `INVEST_TRANSFER`）分录，`DEBIT` 合计为期间转入、`CREDIT` 合计为期间转出；`INVEST_TRADE` 分录 `CREDIT` 合计为期间买入、`DEBIT` 合计为期间卖出。
+- 类别统计：在收支统计区间内分别聚合 `EXPENSE` 与 `INCOME` 分录，按 subCategory 计算支出/收入占比；界面用支出/收入 Tab 切换，两个 Tab 共用同一收支区间。退款不进入类别占比，只冲减区间支出合计。
 - 单账户流水：按 `ledger_entries.account_id` 与时间倒序，JOIN 交易组展示语义。
 
 ## 7. CSV v2 备份设计
@@ -487,4 +488,5 @@ MainScreen（记账 Tab）
 - **退款关联**：退款的 `linkedGroupId` 指向原支出交易组，但为可选弱引用；不强制原支出存在，删除原支出不级联、不阻断退款。退款按自身发生时间冲减区间支出，不进入类别占比；退款可入账借记卡/现金/信用卡（信用卡退款不超过当前欠款）。
 - **CSV v2 导入**：仅接受完整备份；要求当前无交易组、分录或债务，随后在单事务内替换账户/分类/项目/往来对象并写入快照；余额与债务按快照恢复，不重放。历史 `INVEST_TRANSFER`、悬空的退款关联、早期备份中超额度欠款均按快照接受。
 - **投资划转**：`INVEST_TRANSFER` 仅为历史值，新转账统一使用 `TRANSFER`，两端不能是信用卡、可含投资账户；旧记录展示为“转账”，编辑保存后迁移为 `TRANSFER`；投资透视按涉及投资账户的转账分录统计（兼容旧类型）。
+- **投资透视区间**：投资透视使用独立于收支的统计区间（默认本月，可切换本年/至今/自定义），仅作用于期间转入/转出与买入/卖出；收支区间仅作用于收支与类别。两个区间互不影响，总投资资产仍为当前快照。
 

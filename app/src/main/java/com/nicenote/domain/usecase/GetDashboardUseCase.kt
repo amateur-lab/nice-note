@@ -14,21 +14,27 @@ class GetDashboardUseCase @Inject constructor(
 ) {
 
     /**
-     * 监听账户透视数据。[timeRange] 仅作用于收支、分类与投资期间买卖统计；
-     * 账户余额与债务汇总为当前快照，不随区间变化。
+     * 监听账户透视数据。[timeRange] 仅作用于收支与分类统计；
+     * [investmentTimeRange] 独立作用于投资期间转入/转出与买入/卖出统计。
+     * 账户余额、投资资产与债务汇总为当前快照，不随区间变化。
      *
      * 区间按设备时区计算：本月/本年为当前自然月/自然年；至今为全部历史至当前时刻；
      * 自定义区间按自然日包含首尾。
      */
     operator fun invoke(
         timeRange: DashboardTimeRange = DashboardTimeRange(),
+        investmentTimeRange: DashboardTimeRange = DashboardTimeRange(),
         nowEpochMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): Flow<DashboardData> {
         val (startEpoch, endEpoch) = resolveDashboardRange(timeRange, nowEpochMillis, zone)
+        val (investmentStartEpoch, investmentEndEpoch) =
+            resolveDashboardRange(investmentTimeRange, nowEpochMillis, zone)
         return dashboardRepository.observeDashboard(
             startEpoch = startEpoch,
             endEpoch = endEpoch,
+            investmentStartEpoch = investmentStartEpoch,
+            investmentEndEpoch = investmentEndEpoch,
         )
     }
 }
