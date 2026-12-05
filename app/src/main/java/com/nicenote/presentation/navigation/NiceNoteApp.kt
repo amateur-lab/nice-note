@@ -27,6 +27,7 @@ import com.nicenote.presentation.account.AccountDetailRoute
 import com.nicenote.presentation.account.AccountListRoute
 import com.nicenote.presentation.category.CategoryManagementRoute
 import com.nicenote.presentation.dashboard.DashboardRoute
+import com.nicenote.presentation.debt.DebtListRoute
 import com.nicenote.presentation.export.ExportRoute
 
 private enum class MainTab(
@@ -41,6 +42,7 @@ private enum class MainTab(
 
 private const val ACCOUNT_DETAIL_ROUTE = "account/{accountId}"
 private const val CATEGORY_MANAGEMENT_ROUTE = "categories"
+private const val DEBT_LIST_ROUTE = "debts"
 
 private fun accountDetailRoute(accountId: String): String = "account/$accountId"
 
@@ -107,6 +109,7 @@ fun NiceNoteApp() {
                     onAccountClick = { accountId ->
                         navController.navigate(accountDetailRoute(accountId))
                     },
+                    onDebtSummaryClick = { navController.navigate(DEBT_LIST_ROUTE) },
                 )
             }
             composable(MainTab.EXPORT.route) {
@@ -122,6 +125,9 @@ fun NiceNoteApp() {
             }
             composable(CATEGORY_MANAGEMENT_ROUTE) {
                 CategoryManagementRoute(onBack = { navController.popBackStack() })
+            }
+            composable(DEBT_LIST_ROUTE) {
+                DebtListRoute(onBack = { navController.popBackStack() })
             }
         }
     }

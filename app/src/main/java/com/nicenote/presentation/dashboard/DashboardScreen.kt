@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DashboardRangeOption
+import com.nicenote.domain.util.TimeUtils
 import com.nicenote.presentation.account.AddAccountDialog
 import com.nicenote.presentation.account.AddAccountViewModel
 import com.nicenote.presentation.components.DateRangePickerHeadline
@@ -61,6 +62,7 @@ import java.time.ZoneOffset
 @Composable
 fun DashboardRoute(
     onAccountClick: (String) -> Unit = {},
+    onDebtSummaryClick: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     addAccountViewModel: AddAccountViewModel = hiltViewModel(),
 ) {
@@ -69,6 +71,7 @@ fun DashboardRoute(
     DashboardScreen(
         uiState = uiState,
         onAccountClick = onAccountClick,
+        onDebtSummaryClick = onDebtSummaryClick,
         onAddAccountClick = addAccountViewModel::onAddAccountClick,
         onRangeOptionSelected = viewModel::onRangeOptionSelected,
         onCustomRangeSelected = viewModel::onCustomRangeSelected,
@@ -89,6 +92,7 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit = {},
+    onDebtSummaryClick: () -> Unit = {},
     onAddAccountClick: () -> Unit = {},
     onRangeOptionSelected: (DashboardRangeOption) -> Unit = {},
     onCustomRangeSelected: (LocalDate, LocalDate) -> Unit = { _, _ -> },
@@ -119,6 +123,7 @@ fun DashboardScreen(
             DashboardContent(
                 uiState = uiState,
                 onAccountClick = onAccountClick,
+                onDebtSummaryClick = onDebtSummaryClick,
                 onAddAccountClick = onAddAccountClick,
                 onRangeOptionSelected = onRangeOptionSelected,
                 onCustomRangeClick = { showDateRangePicker = true },
@@ -146,6 +151,7 @@ fun DashboardScreen(
 private fun DashboardContent(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit,
+    onDebtSummaryClick: () -> Unit,
     onAddAccountClick: () -> Unit,
     onRangeOptionSelected: (DashboardRangeOption) -> Unit,
     onCustomRangeClick: () -> Unit,
@@ -160,7 +166,10 @@ private fun DashboardContent(
             AssetSummaryCard(uiState = uiState)
         }
         item(key = "debt-summary") {
-            DebtSummaryCards(debtSummary = uiState.debtSummary)
+            DebtSummaryCards(
+                debtSummary = uiState.debtSummary,
+                onDebtClick = onDebtSummaryClick,
+            )
         }
         item(key = "period-summary") {
             PeriodSummaryCard(
@@ -253,11 +262,15 @@ private fun AssetSummaryCard(uiState: DashboardUiState) {
 }
 
 /**
- * 债务汇总卡片（FR-06）：应收款（别人欠我）与应还款（我欠别人）。
+ * 债务汇总卡片（FR-06.3）：应收款（别人欠我）与应还款（我欠别人）合计。
  * 金额为未结清余额合计，只统计 OPEN 债务；始终为当前快照。
+ * 点击进入债务明细，明细按往来对象和到期日排序。
  */
 @Composable
-private fun DebtSummaryCards(debtSummary: DebtSummaryUiState) {
+private fun DebtSummaryCards(
+    debtSummary: DebtSummaryUiState,
+    onDebtClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -268,6 +281,7 @@ private fun DebtSummaryCards(debtSummary: DebtSummaryUiState) {
             amountCents = debtSummary.receivableCents,
             count = debtSummary.receivableCount,
             amountColor = MaterialTheme.colorScheme.primary,
+            onClick = onDebtClick,
             modifier = Modifier.weight(1f),
         )
         DebtCard(
@@ -276,6 +290,7 @@ private fun DebtSummaryCards(debtSummary: DebtSummaryUiState) {
             amountCents = debtSummary.payableCents,
             count = debtSummary.payableCount,
             amountColor = MaterialTheme.colorScheme.error,
+            onClick = onDebtClick,
             modifier = Modifier.weight(1f),
         )
     }
@@ -288,14 +303,26 @@ private fun DebtCard(
     amountCents: Long,
     count: Int,
     amountColor: Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier) {
+    Card(onClick = onClick, modifier = modifier) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "查看债务明细",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -593,11 +620,11 @@ private fun AccountGroupCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            group.accounts.forEach { account ->
+            group.accounts.forEach { item ->
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
                 AccountRow(
-                    account = account,
-                    onClick = { onAccountClick(account.id) },
+                    item = item,
+                    onClick = { onAccountClick(item.account.id) },
                 )
             }
         }
@@ -606,9 +633,10 @@ private fun AccountGroupCard(
 
 @Composable
 private fun AccountRow(
-    account: Account,
+    item: DashboardAccountUiState,
     onClick: () -> Unit = {},
 ) {
+    val account = item.account
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -640,6 +668,14 @@ private fun AccountRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // FR-06.2：账户列表展示最近一笔分录时间；无流水时明确标注。
+            Text(
+                text = item.lastEntryAtEpoch
+                    ?.let { "最近一笔 ${TimeUtils.formatDateTimeForDisplay(it)}" }
+                    ?: "暂无流水",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (!account.enabled) {
                 Text(
                     text = "已停用",
@@ -827,16 +863,19 @@ private fun DashboardScreenPreview() {
                         type = AccountType.BANK_DEBIT,
                         title = "借记卡",
                         accounts = listOf(
-                            Account(
-                                id = "1",
-                                type = AccountType.BANK_DEBIT,
-                                name = "招商银行借记卡",
-                                balanceCents = 35_678_90L,
-                                creditLimitCents = null,
-                                billingDay = null,
-                                dueDay = null,
-                                enabled = true,
-                                createdAt = 0L,
+                            DashboardAccountUiState(
+                                account = Account(
+                                    id = "1",
+                                    type = AccountType.BANK_DEBIT,
+                                    name = "招商银行借记卡",
+                                    balanceCents = 35_678_90L,
+                                    creditLimitCents = null,
+                                    billingDay = null,
+                                    dueDay = null,
+                                    enabled = true,
+                                    createdAt = 0L,
+                                ),
+                                lastEntryAtEpoch = System.currentTimeMillis(),
                             ),
                         ),
                         totalCents = 35_678_90L,
@@ -845,16 +884,19 @@ private fun DashboardScreenPreview() {
                         type = AccountType.CREDIT,
                         title = "信用卡",
                         accounts = listOf(
-                            Account(
-                                id = "2",
-                                type = AccountType.CREDIT,
-                                name = "银行信用卡",
-                                balanceCents = 1_280_00L,
-                                creditLimitCents = 5_000_00L,
-                                billingDay = 5,
-                                dueDay = 20,
-                                enabled = true,
-                                createdAt = 1L,
+                            DashboardAccountUiState(
+                                account = Account(
+                                    id = "2",
+                                    type = AccountType.CREDIT,
+                                    name = "银行信用卡",
+                                    balanceCents = 1_280_00L,
+                                    creditLimitCents = 5_000_00L,
+                                    billingDay = 5,
+                                    dueDay = 20,
+                                    enabled = true,
+                                    createdAt = 1L,
+                                ),
+                                lastEntryAtEpoch = System.currentTimeMillis(),
                             ),
                         ),
                         totalCents = 1_280_00L,
@@ -863,16 +905,19 @@ private fun DashboardScreenPreview() {
                         type = AccountType.INVESTMENT,
                         title = "投资",
                         accounts = listOf(
-                            Account(
-                                id = "3",
-                                type = AccountType.INVESTMENT,
-                                name = "股票账户",
-                                balanceCents = 8_000_00L,
-                                creditLimitCents = null,
-                                billingDay = null,
-                                dueDay = null,
-                                enabled = true,
-                                createdAt = 2L,
+                            DashboardAccountUiState(
+                                account = Account(
+                                    id = "3",
+                                    type = AccountType.INVESTMENT,
+                                    name = "股票账户",
+                                    balanceCents = 8_000_00L,
+                                    creditLimitCents = null,
+                                    billingDay = null,
+                                    dueDay = null,
+                                    enabled = true,
+                                    createdAt = 2L,
+                                ),
+                                lastEntryAtEpoch = null,
                             ),
                         ),
                         totalCents = 8_000_00L,

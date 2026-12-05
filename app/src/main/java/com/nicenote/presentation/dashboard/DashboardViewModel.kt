@@ -69,10 +69,19 @@ data class InvestmentSummaryUiState(
     val transferOutCents: Long = 0,
 )
 
+/**
+ * 账户列表行（FR-06.2）：账户快照 + 该账户最近一笔分录时间。
+ * lastEntryAtEpoch 为 null 表示账户还没有任何流水。
+ */
+data class DashboardAccountUiState(
+    val account: Account,
+    val lastEntryAtEpoch: Long?,
+)
+
 data class AccountGroupUiState(
     val type: AccountType,
     val title: String,
-    val accounts: List<Account>,
+    val accounts: List<DashboardAccountUiState>,
     val totalCents: Long,
 )
 
@@ -152,7 +161,12 @@ private fun DashboardData.toUiState(
             AccountGroupUiState(
                 type = type,
                 title = type.displayName(),
-                accounts = members,
+                accounts = members.map { account ->
+                    DashboardAccountUiState(
+                        account = account,
+                        lastEntryAtEpoch = lastEntryAtEpochByAccountId[account.id],
+                    )
+                },
                 totalCents = members.sumOf { it.balanceCents },
             )
         }

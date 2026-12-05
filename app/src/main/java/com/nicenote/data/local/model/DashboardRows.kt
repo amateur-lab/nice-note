@@ -21,6 +21,16 @@ data class SubCategoryTotalRow(
 )
 
 /**
+ * 账户列表最近一笔时间投影（FR-06.2）：每个有分录的账户取其分录最大发生时间。
+ * 没有任何分录的账户不出现在结果中，界面显示“暂无流水”。
+ */
+data class AccountLastEntryRow(
+    @ColumnInfo(name = "account_id") val accountId: String,
+    // MAX 为聚合列，Room 按可空读取；按 account_id 分组后实际都有值。
+    @ColumnInfo(name = "last_entry_at_epoch") val lastEntryAtEpoch: Long?,
+)
+
+/**
  * 投资透视聚合投影：投资账户当前余额合计（快照）+
  * 统计区间内投资账户的转入/转出，以及 INVEST_TRADE 买入/卖出合计。
  * 转入为投资账户 DEBIT，转出为投资账户 CREDIT；买入为 CREDIT，卖出为 DEBIT。

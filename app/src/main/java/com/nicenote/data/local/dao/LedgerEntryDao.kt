@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import com.nicenote.data.local.entity.LedgerEntryEntity
 import com.nicenote.data.local.model.AccountEntryRow
+import com.nicenote.data.local.model.AccountLastEntryRow
 import com.nicenote.data.local.model.ExportRow
 import kotlinx.coroutines.flow.Flow
 
@@ -76,6 +77,20 @@ interface LedgerEntryDao {
         """,
     )
     fun observeByAccount(accountId: String): Flow<List<AccountEntryRow>>
+
+    /**
+     * 账户透视账户列表（FR-06.2）：每个账户最近一笔分录的发生时间。
+     * 依赖 idx_entry_account_time 按账户聚合；无分录的账户不出现在结果中。
+     */
+    @Query(
+        """
+        SELECT account_id AS account_id,
+               MAX(occurred_at_epoch) AS last_entry_at_epoch
+        FROM ledger_entries
+        GROUP BY account_id
+        """,
+    )
+    fun observeLastEntryByAccount(): Flow<List<AccountLastEntryRow>>
 
     @Query("SELECT COUNT(*) FROM ledger_entries")
     suspend fun count(): Int
