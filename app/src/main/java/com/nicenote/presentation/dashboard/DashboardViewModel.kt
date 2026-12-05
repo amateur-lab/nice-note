@@ -29,10 +29,14 @@ data class DashboardUiState(
     val totalAssetsCents: Long = 0,
     val totalLiabilitiesCents: Long = 0,
     val netAssetsCents: Long = 0,
-    /** 统计区当前时间选项；顶部资产/负债为快照，不受此选项影响。 */
+    /** 收支/分类统计区当前时间选项；顶部资产/负债为快照，不受此选项影响。 */
     val rangeOption: DashboardRangeOption = DashboardRangeOption.THIS_MONTH,
     val customStartDate: LocalDate? = null,
     val customEndDate: LocalDate? = null,
+    /** 投资透视独立的时间选项；仅作用于投资期间转入/转出与买入/卖出。 */
+    val investmentRangeOption: DashboardRangeOption = DashboardRangeOption.THIS_MONTH,
+    val investmentCustomStartDate: LocalDate? = null,
+    val investmentCustomEndDate: LocalDate? = null,
     val periodSummary: PeriodSummaryUiState = PeriodSummaryUiState(),
     val expenseCategories: List<CategoryShareUiState> = emptyList(),
     val incomeCategories: List<CategoryShareUiState> = emptyList(),
@@ -92,6 +96,12 @@ private val accountGroupOrder = listOf(
     AccountType.INVESTMENT,
 )
 
+/** 收支与投资各自独立的统计区间，成对驱动一次账户透视查询。 */
+private data class SelectedRanges(
+    val expense: DashboardTimeRange,
+    val investment: DashboardTimeRange,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
@@ -100,21 +110,32 @@ class DashboardViewModel @Inject constructor(
 ) : ViewModel() {
 
     /**
-     * 仅供卡片级收支/分类/投资统计使用的时间筛选。
-     * 总资产、总负债、应收/应付与账户列表均为当前快照，不受影响。
+     * 收支/分类统计区间与投资统计区间相互独立。
+     * 总资产、总负债、应收/应付、总投资资产与账户列表均为当前快照，不受影响。
      */
     private val selectedTimeRange = MutableStateFlow(DashboardTimeRange())
+    private val selectedInvestmentTimeRange = MutableStateFlow(DashboardTimeRange())
+
+    private val selectedRanges = combine(
+        selectedTimeRange,
+        selectedInvestmentTimeRange,
+    ) { expense, investment ->
+        SelectedRanges(expense = expense, investment = investment)
+    }
 
     val uiState: StateFlow<DashboardUiState> = combine(
         // 区间与查询结果成对发射，避免切换时标题与数据短暂不一致。
-        selectedTimeRange.flatMapLatest { range ->
-            getDashboard(range).map { dashboard -> dashboard to range }
+        selectedRanges.flatMapLatest { ranges ->
+            getDashboard(ranges.expense, ranges.investment).map { dashboard ->
+                dashboard to ranges
+            }
         },
         getSubCategories(),
-    ) { (dashboard, range), subCategories ->
+    ) { (dashboard, ranges), subCategories ->
         dashboard.toUiState(
             subCategoryNames = subCategories.associate { it.id to it.name },
-            selectedRange = range,
+            selectedRange = ranges.expense,
+            investmentRange = ranges.investment,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -122,7 +143,7 @@ class DashboardViewModel @Inject constructor(
         initialValue = DashboardUiState(),
     )
 
-    /** 本月/本年/至今可直接生效；自定义需等待日期范围选择确认。 */
+    /** 收支区间：本月/本年/至今可直接生效；自定义需等待日期范围选择确认。 */
     fun onRangeOptionSelected(option: DashboardRangeOption) {
         if (option == DashboardRangeOption.CUSTOM) return
         selectedTimeRange.update { it.copy(option = option) }
@@ -130,6 +151,20 @@ class DashboardViewModel @Inject constructor(
 
     fun onCustomRangeSelected(startDate: LocalDate, endDate: LocalDate) {
         selectedTimeRange.value = DashboardTimeRange(
+            option = DashboardRangeOption.CUSTOM,
+            customStartDate = startDate,
+            customEndDate = endDate,
+        )
+    }
+
+    /** 投资区间：独立于收支区间，本月/本年/至今可直接生效。 */
+    fun onInvestmentRangeOptionSelected(option: DashboardRangeOption) {
+        if (option == DashboardRangeOption.CUSTOM) return
+        selectedInvestmentTimeRange.update { it.copy(option = option) }
+    }
+
+    fun onInvestmentCustomRangeSelected(startDate: LocalDate, endDate: LocalDate) {
+        selectedInvestmentTimeRange.value = DashboardTimeRange(
             option = DashboardRangeOption.CUSTOM,
             customStartDate = startDate,
             customEndDate = endDate,
@@ -149,6 +184,7 @@ val DashboardRangeOption.label: String
 private fun DashboardData.toUiState(
     subCategoryNames: Map<String, String>,
     selectedRange: DashboardTimeRange,
+    investmentRange: DashboardTimeRange,
 ): DashboardUiState {
     // 总资产/总负债/净资产为当前快照，口径与主界面资产卡片共用（technical-design.md §6）。
     val snapshot = assetSnapshot()
@@ -183,6 +219,9 @@ private fun DashboardData.toUiState(
         rangeOption = selectedRange.option,
         customStartDate = selectedRange.customStartDate,
         customEndDate = selectedRange.customEndDate,
+        investmentRangeOption = investmentRange.option,
+        investmentCustomStartDate = investmentRange.customStartDate,
+        investmentCustomEndDate = investmentRange.customEndDate,
         periodSummary = PeriodSummaryUiState(
             incomeCents = periodSummary.incomeCents,
             expenseCents = periodSummary.expenseCents,

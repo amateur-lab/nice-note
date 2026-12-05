@@ -76,6 +76,8 @@ fun DashboardRoute(
         onAddAccountClick = addAccountViewModel::onAddAccountClick,
         onRangeOptionSelected = viewModel::onRangeOptionSelected,
         onCustomRangeSelected = viewModel::onCustomRangeSelected,
+        onInvestmentRangeOptionSelected = viewModel::onInvestmentRangeOptionSelected,
+        onInvestmentCustomRangeSelected = viewModel::onInvestmentCustomRangeSelected,
     )
 
     if (addAccountUiState.isVisible) {
@@ -88,6 +90,12 @@ fun DashboardRoute(
     }
 }
 
+/** 自定义日期区间选择器当前服务的卡片：收支/分类或投资透视。 */
+private enum class DashboardRangeTarget {
+    EXPENSE,
+    INVESTMENT,
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -97,9 +105,13 @@ fun DashboardScreen(
     onAddAccountClick: () -> Unit = {},
     onRangeOptionSelected: (DashboardRangeOption) -> Unit = {},
     onCustomRangeSelected: (LocalDate, LocalDate) -> Unit = { _, _ -> },
+    onInvestmentRangeOptionSelected: (DashboardRangeOption) -> Unit = {},
+    onInvestmentCustomRangeSelected: (LocalDate, LocalDate) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    var showDateRangePicker by rememberSaveable { mutableStateOf(false) }
+    var dateRangePickerTarget by rememberSaveable {
+        mutableStateOf<DashboardRangeTarget?>(null)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -127,7 +139,13 @@ fun DashboardScreen(
                 onDebtSummaryClick = onDebtSummaryClick,
                 onAddAccountClick = onAddAccountClick,
                 onRangeOptionSelected = onRangeOptionSelected,
-                onCustomRangeClick = { showDateRangePicker = true },
+                onCustomRangeClick = {
+                    dateRangePickerTarget = DashboardRangeTarget.EXPENSE
+                },
+                onInvestmentRangeOptionSelected = onInvestmentRangeOptionSelected,
+                onInvestmentCustomRangeClick = {
+                    dateRangePickerTarget = DashboardRangeTarget.INVESTMENT
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
@@ -135,14 +153,28 @@ fun DashboardScreen(
         }
     }
 
-    if (showDateRangePicker) {
+    val pickerTarget = dateRangePickerTarget
+    if (pickerTarget != null) {
+        val (initialStartDate, initialEndDate) = when (pickerTarget) {
+            DashboardRangeTarget.EXPENSE ->
+                uiState.customStartDate to uiState.customEndDate
+
+            DashboardRangeTarget.INVESTMENT ->
+                uiState.investmentCustomStartDate to uiState.investmentCustomEndDate
+        }
         DashboardDateRangePickerDialog(
-            initialStartDate = uiState.customStartDate,
-            initialEndDate = uiState.customEndDate,
-            onDismiss = { showDateRangePicker = false },
+            initialStartDate = initialStartDate,
+            initialEndDate = initialEndDate,
+            onDismiss = { dateRangePickerTarget = null },
             onConfirm = { startDate, endDate ->
-                showDateRangePicker = false
-                onCustomRangeSelected(startDate, endDate)
+                dateRangePickerTarget = null
+                when (pickerTarget) {
+                    DashboardRangeTarget.EXPENSE ->
+                        onCustomRangeSelected(startDate, endDate)
+
+                    DashboardRangeTarget.INVESTMENT ->
+                        onInvestmentCustomRangeSelected(startDate, endDate)
+                }
             },
         )
     }
@@ -156,6 +188,8 @@ private fun DashboardContent(
     onAddAccountClick: () -> Unit,
     onRangeOptionSelected: (DashboardRangeOption) -> Unit,
     onCustomRangeClick: () -> Unit,
+    onInvestmentRangeOptionSelected: (DashboardRangeOption) -> Unit,
+    onInvestmentCustomRangeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -187,7 +221,12 @@ private fun DashboardContent(
             )
         }
         item(key = "investment-overview") {
-            InvestmentOverviewCard(summary = uiState.investmentSummary)
+            InvestmentOverviewCard(
+                summary = uiState.investmentSummary,
+                rangeOption = uiState.investmentRangeOption,
+                onRangeOptionSelected = onInvestmentRangeOptionSelected,
+                onCustomRangeClick = onInvestmentCustomRangeClick,
+            )
         }
         item(key = "accounts-title") {
             Row(
@@ -401,7 +440,7 @@ private fun PeriodSummaryCard(
 }
 
 /**
- * 收支卡片右上角的时间筛选入口：仅影响下方收支、收入/支出分类与投资资金面/交易面统计。
+ * 时间筛选入口：收支卡与投资卡各自复用，分别驱动两个相互独立的统计区间。
  */
 @Composable
 private fun RangeSelector(
@@ -555,19 +594,36 @@ private fun CategoryShareRow(item: CategoryShareUiState) {
 
 /**
  * 全局投资透视：总投资资产为所有投资账户当前余额之和（快照）；
- * 资金面转入/转出与交易面买入/卖出均跟随收支卡片上选中的时间范围。
+ * 资金面转入/转出与交易面买入/卖出使用卡片右上角独立选择的时间范围，
+ * 与收支统计区间互不影响。
  */
 @Composable
-private fun InvestmentOverviewCard(summary: InvestmentSummaryUiState) {
+private fun InvestmentOverviewCard(
+    summary: InvestmentSummaryUiState,
+    rangeOption: DashboardRangeOption,
+    onRangeOptionSelected: (DashboardRangeOption) -> Unit,
+    onCustomRangeClick: () -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
-            Text(
-                text = "投资透视",
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "投资透视",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                RangeSelector(
+                    selectedOption = rangeOption,
+                    onOptionSelected = onRangeOptionSelected,
+                    onCustomClick = onCustomRangeClick,
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "总投资资产",
+                text = "总投资资产（当前快照）",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -28,6 +28,8 @@ class DashboardRepositoryImpl @Inject constructor(
     override fun observeDashboard(
         startEpoch: Long,
         endEpoch: Long,
+        investmentStartEpoch: Long,
+        investmentEndEpoch: Long,
     ): Flow<DashboardData> {
         // 收入/支出分类共用同一个统计区间，先合并为 Pair，避免超过 combine 的 5 流重载。
         val categoryTotals = combine(
@@ -45,7 +47,10 @@ class DashboardRepositoryImpl @Inject constructor(
             accountSnapshot,
             transferGroupDao.observeSemanticTotals(startEpoch, endEpoch),
             categoryTotals,
-            transferGroupDao.observeInvestmentSummary(startEpoch, endEpoch),
+            transferGroupDao.observeInvestmentSummary(
+                investmentStartEpoch,
+                investmentEndEpoch,
+            ),
             debtDao.observeOpenTotals(),
         ) { accountsWithLastEntry, totals, categories, investmentSummary, debtTotals ->
             val (accountEntities, lastEntryRows) = accountsWithLastEntry
