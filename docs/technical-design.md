@@ -40,8 +40,8 @@ type: BANK_DEBIT | CASH | CREDIT | INVESTMENT
 name: String
 balanceCents: Long        // 借记卡/现金/投资现金余额；信用卡为当前欠款
 creditLimitCents: Long?   // 信用卡额度
-billingDay: Int?          // 1-28/月末规则
-dueDay: Int?
+billingDay: Int?          // 1-28
+dueDay: Int?              // 1-28
 enabled: Boolean
 createdAt: Long
 ```
@@ -69,6 +69,8 @@ linkedGroupId: String?
 
 `DEBT_REPAY` 与 `CREDIT_CARD_REPAY` 严格区分：前者冲减 `Debt`，后者仅减少信用卡欠款，不生成债务记录。
 
+`INVEST_TRANSFER` 为历史值：投资划转已合并为普通 `TRANSFER`，仅用于读取旧数据与旧备份；新记录不再写入该类型，旧记录按“转账”展示，编辑保存后迁移为 `TRANSFER`。`Category` 枚举同样保留历史值 `INVEST_TRANSFER`。`TRANSFER` 两端均不能是信用卡，可包含投资账户。
+
 ### 2.3 分录 LedgerEntry
 
 ```
@@ -91,7 +93,7 @@ occurredAtEpoch: Long   // 冗余，便于按账户查询
 
 ```
 Counterparty
-id, name, note, enabled
+id, name, note
 
 Debt
 id
@@ -107,7 +109,7 @@ note
 
 ### 2.5 投资交易
 
-投资账户只记录现金余额；投资买卖不维护标的、数量、成本或盈亏。`INVEST_TRADE` 交易组只生成一条投资账户现金分录：
+投资账户只记录现金余额；投资账户的转入/转出使用普通 `TRANSFER`，投资买卖不维护标的、数量、成本或盈亏。`INVEST_TRADE` 交易组只生成一条投资账户现金分录：
 
 - 买入：`CREDIT`，现金减少；
 - 卖出：`DEBIT`，现金增加。
@@ -143,11 +145,12 @@ CREATE TABLE accounts (
   credit_limit_cents INTEGER,
   billing_day INTEGER,
   due_day INTEGER,
-  enabled INTEGER NOT NULL DEFAULT 1,
+  enabled INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX idx_account_name ON accounts(name) WHERE enabled = 1;
 ```
+
+账户名称在未停用账户中唯一（BR-01）由 `AccountRepositoryImpl` 在 `withTransaction` 内先查重后写入保证；数据库层不建部分唯一索引。
 
 `transfer_groups`：
 
@@ -163,7 +166,7 @@ CREATE TABLE transfer_groups (
   note TEXT NOT NULL DEFAULT '',
   linked_group_id TEXT
 );
-CREATE INDEX idx_tg_time ON transfer_groups(occurred_at_epoch DESC);
+CREATE INDEX idx_tg_time ON transfer_groups(occurred_at_epoch);
 CREATE INDEX idx_tg_type ON transfer_groups(semantic_type, occurred_at_epoch);
 ```
 
@@ -214,7 +217,7 @@ CREATE TABLE ledger_entries (
   FOREIGN KEY(account_id) REFERENCES accounts(id)
 );
 CREATE INDEX idx_entry_group ON ledger_entries(group_id);
-CREATE INDEX idx_entry_account_time ON ledger_entries(account_id, occurred_at_epoch DESC);
+CREATE INDEX idx_entry_account_time ON ledger_entries(account_id, occurred_at_epoch);
 ```
 
 `debts`：
@@ -229,8 +232,11 @@ CREATE TABLE debts (
   due_date_epoch INTEGER,
   issue_group_id TEXT NOT NULL,
   status TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  FOREIGN KEY(counterparty_id) REFERENCES counterparties(id)
 );
+CREATE INDEX idx_debt_counterparty ON debts(counterparty_id);
+CREATE UNIQUE INDEX idx_debt_issue_group ON debts(issue_group_id);
 CREATE INDEX idx_debt_status_due ON debts(status, due_date_epoch);
 ```
 
@@ -244,20 +250,27 @@ CREATE INDEX idx_debt_status_due ON debts(status, due_date_epoch);
 suspend fun recordGroup(
   group: TransferGroup,
   entries: List<LedgerEntryDraft>,
-  // 债务切片接入后扩展 debtOps
+  debtInput: DebtInput? = null,
+  adjustmentInput: AdjustmentInput? = null,
 ) = db.withTransaction {
-  validate(group, entries)
+  val effectiveEntries = if (group.semanticType == ADJUSTMENT) {
+    listOf(buildAdjustmentEntry(group, entries, adjustmentInput))
+  } else {
+    entries
+  }
+  validate(group, effectiveEntries, debtInput)
   // applyEntry 返回更新后的余额，用于填充对应分录的 balanceAfterCents
   // 必须先更新余额，再构造并插入分录，否则 balanceAfterCents 为旧值
-  val applied = entries.map { e -> applyEntry(e) }
+  val applied = effectiveEntries.map { e -> applyEntry(e) }
   groupDao.insert(group)
   entryDao.insertAll(applied.toEntities())
+  applyNewDebt(group, effectiveEntries, debtInput)
 }
 ```
 
 ### 4.2 原子扣减 SQL
 
-借记卡/现金支出：
+资产账户扣减（借记卡/现金/投资）：
 
 ```sql
 UPDATE accounts
@@ -286,8 +299,10 @@ UPDATE accounts SET balance_cents = balance_cents - :amount
 WHERE id = :creditId AND type='CREDIT' AND balance_cents >= :amount;
 
 UPDATE accounts SET balance_cents = balance_cents - :amount
-WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= :amount;
+WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH','INVESTMENT') AND balance_cents >= :amount;
 ```
+
+付款账户扣减复用资产账户守卫；界面层信用卡还款只提供借记卡与现金账户。
 
 两段均在同一事务，任一失败全回滚。
 
@@ -299,9 +314,9 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 2. 在事务中回滚原分录对账户的影响，并反向修复债务。
 3. 校验新数据。
 4. 写入新交易组与分录，删除旧交易组。
-5. 更新关联 `linkedGroupId` 或提示冲突。
+5. 按新类型重建关联：收款/还款重新指向所选债务，退款可重新选择原支出，其他类型清除旧关联；不回写其他交易组的反向链接。
 
-删除交易组同理，先反向应用分录，再级联删除分录和关联债务生成记录；若债务已发生后续收款，则禁止直接删除原借出交易组，提示先处理关联债务。
+删除交易组同理，先反向应用分录，再级联删除分录和关联债务生成记录；若债务已发生后续收款，则禁止直接删除原借出交易组，提示先处理关联债务。退款/报销的 `linkedGroupId` 是弱引用（无外键）：删除原支出交易组不级联、不校验、不阻断，退款记录保留并继续按负支出统计。
 
 ## 5. 关键流程
 
@@ -329,13 +344,13 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 
 ### 5.4 借入还款与信用卡还款
 
-**借入还款 `DEBT_REPAY`**：付款账户 CREDIT 扣减；`debtOps` 冲减对应 `Debt(BORROW)` 的 `settledCents`，更新状态。
+**借入还款 `DEBT_REPAY`**：付款账户 CREDIT 扣减；事务内冲减对应 `Debt(BORROW)` 的 `settledCents`，更新状态。
 
-**信用卡还款 `CREDIT_CARD_REPAY`**：付款账户 CREDIT 扣减；信用卡账户 DEBIT 减少欠款。`debtOps` 为空，不生成债务记录。两类还款不得混用语义类型。
+**信用卡还款 `CREDIT_CARD_REPAY`**：付款账户 CREDIT 扣减；信用卡账户 DEBIT 减少欠款。不生成债务记录。两类还款不得混用语义类型。
 
-### 5.5 投资划转与投资交易
+### 5.5 投资账户转账与投资交易
 
-**投资划转 `INVEST_TRANSFER`**：转出账户 CREDIT 扣减，投资账户 DEBIT 增加现金；两条分录，总资产不变。
+**投资账户转入/转出（`TRANSFER`）**：转出账户 CREDIT 扣减，转入账户 DEBIT 增加现金；两条分录，同事务，总资产不变。两端都不能是信用卡，可包含投资账户；新记录不再写入 `INVEST_TRANSFER`。历史 `INVEST_TRANSFER` 交易组按 `TRANSFER` 读取与展示，编辑保存后由 `UpdateRecordUseCase` 归一化为 `TRANSFER` 并按转账重建分录。
 
 **投资交易 `INVEST_TRADE`**：
 
@@ -346,10 +361,11 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 
 ### 5.6 余额调整 ADJUSTMENT
 
-用户输入“调整后余额”，系统计算差额 = 目标余额 − 当前余额：
+用户输入“调整后余额”，系统计算差额 = 目标余额 − 当前余额。调整适用于借记卡、现金、投资账户与信用卡：
 
-- 差额 > 0：生成一条 DEBIT 分录，`amountCents = 差额`，`balanceAfterCents = 目标余额`。
-- 差额 < 0：生成一条 CREDIT 分录，`amountCents = |差额|`，`balanceAfterCents = 目标余额`。
+- 资产账户差额 > 0：生成一条 DEBIT 分录，`amountCents = 差额`，`balanceAfterCents = 目标余额`。
+- 资产账户差额 < 0：生成一条 CREDIT 分录，`amountCents = |差额|`，`balanceAfterCents = 目标余额`。
+- 信用卡的 `balanceCents` 表示欠款：目标欠款增加生成 CREDIT，减少生成 DEBIT；调整后欠款不得超过额度。
 - 差额 = 0：拒绝保存并提示无需调整。
 
 修改历史余额调整时，以原调整分录的目标余额与写入前余额推导基准，新差额只改变
@@ -363,9 +379,9 @@ WHERE id = :payAccountId AND type IN ('BANK_DEBIT','CASH') AND balance_cents >= 
 - 总资产：`SUM(balance)` where type in 借记卡、现金、投资账户现金；当前快照，不随统计区间变化。
 - 总负债：信用卡 `balance` 之和 + 未结清借入债务 `principal - settled`；当前快照。
 - 统计区间：收支卡片右上角选择本月/本年/至今/自定义（DateRangePicker），仅作用于下方收支、类别与投资期间买卖；区间为 start（含）至 end（不含）。本月/本年为当前自然月/自然年，至今为全部历史至当前时刻，自定义按自然日包含首尾。
-- 区间收支：按 `transfer_groups.occurred_at_epoch` 过滤，`semantic_type IN (INCOME, EXPENSE, REFUND)`；退款以负支出处理。`TRANSFER`、`DEBT_*`、`CREDIT_CARD_REPAY`、`INVEST_*`、`ADJUSTMENT` 不计入收支。
+- 区间收支：按 `transfer_groups.occurred_at_epoch` 过滤，`semantic_type IN (INCOME, EXPENSE, REFUND)`；退款以负支出处理，按退款自身发生时间计入区间，不回溯原支出期间（可能为负支出）。`TRANSFER`、`DEBT_*`、`CREDIT_CARD_REPAY`、`INVEST_*`、`ADJUSTMENT` 不计入收支。
 - 投资透视：所有 `INVESTMENT` 账户 `balance` 合计为总投资资产（快照）；同一统计区间内涉及 `INVESTMENT` 账户的 `TRANSFER`（兼容历史 `INVEST_TRANSFER`）分录，`DEBIT` 合计为期间转入、`CREDIT` 合计为期间转出；`INVEST_TRADE` 分录 `CREDIT` 合计为期间买入、`DEBIT` 合计为期间卖出。
-- 类别统计：在同一统计区间内分别聚合 `EXPENSE` 与 `INCOME` 分录，按 subCategory 计算支出/收入占比；界面用支出/收入 Tab 切换，两个 Tab 共用同一统计区间。
+- 类别统计：在同一统计区间内分别聚合 `EXPENSE` 与 `INCOME` 分录，按 subCategory 计算支出/收入占比；界面用支出/收入 Tab 切换，两个 Tab 共用同一统计区间。退款不进入类别占比，只冲减区间支出合计。
 - 单账户流水：按 `ledger_entries.account_id` 与时间倒序，JOIN 交易组展示语义。
 
 ## 7. CSV v2 备份设计
@@ -413,7 +429,10 @@ linked_group_id,due_date_epoch,status
 ### 7.3 导入恢复
 
 - 仅接受 v2 完整备份：表头必须匹配，`META.format_version=2`，`is_partial=false`；旧版 v1 CSV 与部分备份直接拒绝。
-- 解析阶段校验：字段数、枚举、金额/整数格式、重复 id、启用账户名称、分类/项目名称唯一、项目归属分类、交易组/分录/债务引用、交易组分录形状、信用卡额度与账期、债务方向/状态与已结清金额一致性。
+- 解析阶段校验：字段数、枚举、金额/整数格式、重复 id；启用账户名称唯一；分类按类型、项目按所属分类唯一；项目归属分类；交易组/分录/债务引用；交易组分录形状；信用卡额度与账期（账单日/还款日 1-28）；债务方向与借出/借入交易组匹配；债务状态与已结清金额一致。
+- 历史 `INVEST_TRANSFER` 交易组接受为两条分录的转账形状并原样恢复；编辑保存后迁移为 `TRANSFER`。
+- 退款 `linked_group_id` 为弱引用，导入时不要求指向存在的交易组（原支出可能已删除）；收款/还款的 `linked_group_id` 必须指向存在的债务且方向匹配。
+- 信用卡欠款按快照恢复；早期备份中欠款超过额度的不据此拒绝，但额度与账期仍需合法。
 - 导入要求当前没有交易组、分录或债务；在单个 Room 事务内先清空账户、分类、项目、往来对象，再按 ACCOUNT → SUB_CATEGORY → PROJECT → COUNTERPARTY → GROUP → ENTRY → DEBT 顺序写入。
 - 账户余额、信用卡额度/账期、账户启用状态、空账户、停用或未引用的分类/项目、债务本金/已结清/状态均按快照原样恢复，不重算余额、不重放债务。
 - 任意校验或写入失败整笔回滚；文件读取与解析在事务外进行。
@@ -421,16 +440,18 @@ linked_group_id,due_date_epoch,status
 ## 8. UI 导航
 
 ```
-MainScreen
- ├─ RecordEditScreen(type?, groupId?)
+MainScreen（记账 Tab）
+ ├─ RecordEditDialog(groupId?)
  ├─ CategoryManagementScreen
- ├─ AccountsOverviewScreen
+ ├─ AccountsOverviewScreen（账户透视 Tab）
  │   ├─ AccountDetailScreen(accountId)
- │   └─ DebtListScreen
- └─ ExportScreen
+ │   └─ DebtListScreen(direction?)
+ └─ ExportScreen（导出备份 Tab）
 ```
 
-记账页根据 `semanticType` 动态渲染字段，避免一次性展示无关输入。信用卡还款与借入还款在类型选择器中分别显示为“信用卡还款”和“还款”。
+记账/修改为弹窗；底部导航只在三个主 Tab 显示账户透视与账户列表；债务汇总卡片按方向进入 `DebtListScreen`。
+
+记账弹窗根据 `semanticType` 动态渲染字段，避免一次性展示无关输入。信用卡还款与借入还款在类型选择器中分别显示为“信用卡还款”和“还款”；历史 `INVEST_TRANSFER` 不出现在类型选择器中，按“转账”展示和修改。
 
 界面术语统一：固定 `Category` 显示为“收支类型”（支出/收入），`SubCategory` 显示为“分类”，
 `Project` 显示为“细项”。分类管理页以“支出分类/收入分类”两个 Tab 切换；新增分类时可同时
@@ -448,8 +469,8 @@ MainScreen
 
 | 类型 | 用例 |
 |---|---|
-| 单元测试 | 金额格式化、语义类型校验、债务结清计算、v2 备份写入/解析往返、旧版与部分备份拒绝、投资买卖方向映射。 |
-| DAO/事务测试 | 余额不足回滚、信用卡超额回滚、转账双分录原子性、修改回滚、信用卡还款与借入还款分离、v2 导入替换主数据与后补记余额恢复。 |
+| 单元测试 | 金额格式化、语义类型校验、债务结清计算、v2 备份写入/解析往返、旧版与部分备份拒绝、投资买卖方向映射、退款弱关联与历史 `INVEST_TRANSFER` 归一化。 |
+| DAO/事务测试 | 余额不足回滚、信用卡超额回滚、转账双分录原子性、修改回滚、信用卡还款与借入还款分离、退款入账信用卡与删除原支出、v2 导入替换主数据与后补记余额恢复、历史 `INVEST_TRANSFER` 导入。 |
 | UI 测试 | 记账主路径、修改删除、透视筛选、导出流程、完整/部分备份导入提示。 |
 | 兼容测试 | 小米17U、红米K80U，Android 17，深浅色，字体缩放。 |
 | 性能测试 | 1 万交易组列表与导出。 |
@@ -458,6 +479,12 @@ MainScreen
 ## 11. 发布与后续扩展
 
 - v1 发布前完成数据库一致性自检工具：扫描 `ledger_entries` 汇总与 `accounts.balance_cents` 是否一致。
-- v2 备份格式已支持完整导出与恢复；旧版 v1 CSV 不再支持导入。
+- v2 备份格式已支持完整导出与恢复；旧版 v1 CSV 不再支持导入。历史 `INVEST_TRANSFER` 记录仍可读取与导入，编辑保存后自动迁移为 `TRANSFER`。
 - 后续扩展：多币种（账户增加 currency）、预算、周期记账、应用锁、云备份。当前交易组+分录模型可直接支持多账户联动与报表扩展，无需推翻流水结构。
+
+## 12. 已确认设计决策
+
+- **退款关联**：退款的 `linkedGroupId` 指向原支出交易组，但为可选弱引用；不强制原支出存在，删除原支出不级联、不阻断退款。退款按自身发生时间冲减区间支出，不进入类别占比；退款可入账借记卡/现金/信用卡（信用卡退款不超过当前欠款）。
+- **CSV v2 导入**：仅接受完整备份；要求当前无交易组、分录或债务，随后在单事务内替换账户/分类/项目/往来对象并写入快照；余额与债务按快照恢复，不重放。历史 `INVEST_TRANSFER`、悬空的退款关联、早期备份中超额度欠款均按快照接受。
+- **投资划转**：`INVEST_TRANSFER` 仅为历史值，新转账统一使用 `TRANSFER`，两端不能是信用卡、可含投资账户；旧记录展示为“转账”，编辑保存后迁移为 `TRANSFER`；投资透视按涉及投资账户的转账分录统计（兼容旧类型）。
 
