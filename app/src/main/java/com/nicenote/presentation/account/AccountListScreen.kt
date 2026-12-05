@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
@@ -50,7 +50,6 @@ import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
-import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.Category
 import com.nicenote.domain.model.RecentRecord
 import com.nicenote.domain.model.SemanticType
@@ -64,6 +63,7 @@ import kotlinx.coroutines.flow.flowOf
 @Composable
 fun AccountListRoute(
     onNetAssetsClick: () -> Unit = {},
+    onManageAccountsClick: () -> Unit = {},
     onManageCategoriesClick: () -> Unit = {},
     viewModel: AccountListViewModel = hiltViewModel(),
 ) {
@@ -76,9 +76,6 @@ fun AccountListRoute(
     AccountListScreen(
         uiState = uiState,
         recentRecords = recentRecords,
-        onAddAccountClick = viewModel::onAddAccountClick,
-        onDismissAddDialog = viewModel::onAddAccountDismiss,
-        onConfirmAddAccount = viewModel::addAccount,
         onCreateRecordClick = {
             editingGroupId = null
             isRecordDialogVisible = true
@@ -88,6 +85,7 @@ fun AccountListRoute(
             isRecordDialogVisible = true
         },
         onNetAssetsClick = onNetAssetsClick,
+        onManageAccountsClick = onManageAccountsClick,
         onManageCategoriesClick = onManageCategoriesClick,
     )
 
@@ -107,13 +105,10 @@ fun AccountListRoute(
 fun AccountListScreen(
     uiState: AccountListUiState,
     recentRecords: LazyPagingItems<RecentRecord>,
-    onAddAccountClick: () -> Unit = {},
-    onDismissAddDialog: () -> Unit = {},
-    onConfirmAddAccount: (String, Long, AccountType, Long?, Int?, Int?) -> Unit =
-        { _, _, _, _, _, _ -> },
     onCreateRecordClick: () -> Unit = {},
     onRecordItemClick: (String) -> Unit = {},
     onNetAssetsClick: () -> Unit = {},
+    onManageAccountsClick: () -> Unit = {},
     onManageCategoriesClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -125,9 +120,6 @@ fun AccountListScreen(
             TopAppBar(
                 title = { Text(text = "NiceNote") },
                 actions = {
-                    TextButton(onClick = onCreateRecordClick) {
-                        Text(text = "记一笔")
-                    }
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
@@ -138,6 +130,13 @@ fun AccountListScreen(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(text = "账户管理") },
+                            onClick = {
+                                menuExpanded = false
+                                onManageAccountsClick()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text(text = "分类管理") },
                             onClick = {
@@ -150,10 +149,10 @@ fun AccountListScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddAccountClick) {
+            FloatingActionButton(onClick = onCreateRecordClick) {
                 Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "新增账户",
+                    imageVector = Icons.Filled.Edit,
+                    contentDescription = "记一笔",
                 )
             }
         },
@@ -174,14 +173,6 @@ fun AccountListScreen(
         }
     }
 
-    if (uiState.isAddDialogVisible) {
-        AddAccountDialog(
-            errorMessage = uiState.addAccountError,
-            isSaving = uiState.isSaving,
-            onDismiss = onDismissAddDialog,
-            onConfirm = onConfirmAddAccount,
-        )
-    }
 }
 
 @Composable
@@ -418,9 +409,9 @@ private fun EmptyRecentRecordsHint(hasAccounts: Boolean) {
     ) {
         Text(
             text = if (hasAccounts) {
-                "暂无记录，点击右上角“记一笔”开始记账"
+                "暂无记录，点击右下角 + 记一笔开始记账"
             } else {
-                "暂无账户，点击右下角 + 新增账户"
+                "暂无账户，请从右上角菜单进入“账户管理”新增账户"
             },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -94,8 +94,9 @@ fun NiceNoteApp() {
         ) {
             composable(MainTab.RECORDS.route) {
                 AccountListRoute(
-                    // 净资产卡片点击直达“账户透视”Tab。
+                    // 净资产卡片与“账户管理”菜单均直达“账户透视”Tab。
                     onNetAssetsClick = { navController.navigateToTab(MainTab.OVERVIEW) },
+                    onManageAccountsClick = { navController.navigateToTab(MainTab.OVERVIEW) },
                     onManageCategoriesClick = {
                         navController.navigate(CATEGORY_MANAGEMENT_ROUTE)
                     },

@@ -21,9 +21,12 @@ class CsvExportWriterTest {
         category: Category = Category.EXPENSE,
         subCategoryId: String? = "food",
         projectId: String? = null,
+        projectName: String? = null,
         note: String = "午饭",
+        counterpartyName: String? = null,
         linkedGroupId: String? = null,
         balanceAfterCents: Long = 120_000L,
+        dueDateEpoch: Long? = null,
     ) = ExportRow(
         groupId = groupId,
         timestampText = "2026-12-05-14-30-00-01",
@@ -35,16 +38,19 @@ class CsvExportWriterTest {
         category = category,
         subCategoryId = subCategoryId,
         projectId = projectId,
+        projectName = projectName,
         note = note,
+        counterpartyName = counterpartyName,
         linkedGroupId = linkedGroupId,
         balanceAfterCents = balanceAfterCents,
+        dueDateEpoch = dueDateEpoch,
     )
 
     @Test
     fun `empty export starts with utf8 bom and header only`() {
         val expectedHeader = "group_id,timestamp,semantic_type,account_name,account_type," +
             "direction,amount,category,sub_category,project,counterparty,note," +
-            "linked_group_id,balance_after"
+            "linked_group_id,balance_after,due_date_epoch"
 
         assertEquals("\uFEFF$expectedHeader", CsvExportWriter.build(emptyList()))
     }
@@ -70,7 +76,7 @@ class CsvExportWriterTest {
         assertEquals(
             "2026-12-05-14-30-00-01,2026-12-05-14-30-00-01,EXPENSE," +
                 "招商银行借记卡,BANK_DEBIT,CREDIT,35.00,EXPENSE," +
-                "food(饮食),,,午饭,,1200.00",
+                "food(饮食),,,午饭,,1200.00,",
             dataLine,
         )
     }
@@ -96,7 +102,7 @@ class CsvExportWriterTest {
 
         assertEquals(
             "2026-12-05-14-30-00-01,2026-12-05-14-30-00-01,ADJUSTMENT,现金,CASH,DEBIT," +
-                "0.05,ADJUSTMENT,custom_cat,proj-1,,备注,g-0,-123.45",
+                "0.05,ADJUSTMENT,custom_cat,proj-1,,备注,g-0,-123.45,",
             line,
         )
     }
@@ -112,6 +118,28 @@ class CsvExportWriterTest {
         assertEquals("", fields[9])
         assertEquals("", fields[10])
         assertEquals("", fields[12])
+        assertEquals("", fields[14])
+    }
+
+    @Test
+    fun `project name counterparty and due date are exported`() {
+        val line = CsvExportWriter.buildRow(
+            row(
+                semanticType = SemanticType.DEBT_LEND,
+                category = Category.DEBT_LEND,
+                direction = EntryDirection.CREDIT,
+                projectId = "p-1",
+                projectName = "装修",
+                counterpartyName = "张三",
+                dueDateEpoch = 1_798_761_600_000L,
+            ),
+            subCategoryNames = mapOf("food" to "饮食"),
+        )
+
+        val fields = splitCsvLine(line)
+        assertEquals("p-1(装修)", fields[9])
+        assertEquals("张三", fields[10])
+        assertEquals("1798761600000", fields[14])
     }
 
     @Test
@@ -135,7 +163,7 @@ class CsvExportWriterTest {
         assertEquals(
             "2026-12-05-14-30-00-01,2026-12-05-14-30-00-01,EXPENSE," +
                 "招商银行借记卡,BANK_DEBIT,CREDIT,35.00,EXPENSE," +
-                "food(饮食),,,\"午饭,加蛋\",,1200.00",
+                "food(饮食),,,\"午饭,加蛋\",,1200.00,",
             line,
         )
     }

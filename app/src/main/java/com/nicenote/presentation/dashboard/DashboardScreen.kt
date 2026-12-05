@@ -49,6 +49,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nicenote.domain.model.Account
 import com.nicenote.domain.model.AccountType
 import com.nicenote.domain.model.DashboardRangeOption
+import com.nicenote.presentation.account.AddAccountDialog
+import com.nicenote.presentation.account.AddAccountViewModel
 import com.nicenote.presentation.components.DateRangePickerHeadline
 import com.nicenote.presentation.theme.NiceNoteTheme
 import com.nicenote.presentation.util.formatCents
@@ -60,14 +62,26 @@ import java.time.ZoneOffset
 fun DashboardRoute(
     onAccountClick: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
+    addAccountViewModel: AddAccountViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val addAccountUiState by addAccountViewModel.uiState.collectAsStateWithLifecycle()
     DashboardScreen(
         uiState = uiState,
         onAccountClick = onAccountClick,
+        onAddAccountClick = addAccountViewModel::onAddAccountClick,
         onRangeOptionSelected = viewModel::onRangeOptionSelected,
         onCustomRangeSelected = viewModel::onCustomRangeSelected,
     )
+
+    if (addAccountUiState.isVisible) {
+        AddAccountDialog(
+            errorMessage = addAccountUiState.errorMessage,
+            isSaving = addAccountUiState.isSaving,
+            onDismiss = addAccountViewModel::onDismiss,
+            onConfirm = addAccountViewModel::addAccount,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +89,7 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit = {},
+    onAddAccountClick: () -> Unit = {},
     onRangeOptionSelected: (DashboardRangeOption) -> Unit = {},
     onCustomRangeSelected: (LocalDate, LocalDate) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -104,6 +119,7 @@ fun DashboardScreen(
             DashboardContent(
                 uiState = uiState,
                 onAccountClick = onAccountClick,
+                onAddAccountClick = onAddAccountClick,
                 onRangeOptionSelected = onRangeOptionSelected,
                 onCustomRangeClick = { showDateRangePicker = true },
                 modifier = Modifier
@@ -130,6 +146,7 @@ fun DashboardScreen(
 private fun DashboardContent(
     uiState: DashboardUiState,
     onAccountClick: (String) -> Unit,
+    onAddAccountClick: () -> Unit,
     onRangeOptionSelected: (DashboardRangeOption) -> Unit,
     onCustomRangeClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -163,11 +180,21 @@ private fun DashboardContent(
             InvestmentOverviewCard(summary = uiState.investmentSummary)
         }
         item(key = "accounts-title") {
-            Text(
-                text = "账户",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "账户",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                TextButton(onClick = onAddAccountClick) {
+                    Text(text = "新增账户")
+                }
+            }
         }
         if (uiState.accountGroups.isEmpty()) {
             item(key = "accounts-empty") {

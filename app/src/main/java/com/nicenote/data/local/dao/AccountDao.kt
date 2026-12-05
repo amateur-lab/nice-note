@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import com.nicenote.data.local.entity.AccountEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -12,6 +13,13 @@ interface AccountDao {
 
     @Query("SELECT * FROM accounts ORDER BY created_at ASC")
     fun observeAll(): Flow<List<AccountEntity>>
+
+    /** CSV 导入：按启用优先、创建时间排序，便于同名时复用最早的可用户。 */
+    @Query("SELECT * FROM accounts ORDER BY enabled DESC, created_at ASC, id ASC")
+    suspend fun getAll(): List<AccountEntity>
+
+    @Update
+    suspend fun update(account: AccountEntity): Int
 
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: String): AccountEntity?

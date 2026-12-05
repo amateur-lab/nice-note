@@ -12,6 +12,9 @@ interface CounterpartyDao {
     @Query("SELECT * FROM counterparties ORDER BY name ASC, id ASC")
     fun observeAll(): Flow<List<CounterpartyEntity>>
 
+    @Query("SELECT * FROM counterparties ORDER BY name ASC, id ASC")
+    suspend fun getAll(): List<CounterpartyEntity>
+
     @Query("SELECT * FROM counterparties WHERE id = :id")
     suspend fun getById(id: String): CounterpartyEntity?
 

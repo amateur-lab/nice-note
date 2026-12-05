@@ -3,6 +3,7 @@ package com.nicenote.di
 import com.nicenote.data.repository.AccountRepositoryImpl
 import com.nicenote.data.repository.DashboardRepositoryImpl
 import com.nicenote.data.repository.DebtRepositoryImpl
+import com.nicenote.data.repository.CsvImportRepositoryImpl
 import com.nicenote.data.repository.ExportRepositoryImpl
 import com.nicenote.data.repository.ProjectRepositoryImpl
 import com.nicenote.data.repository.SubCategoryRepositoryImpl
@@ -11,6 +12,7 @@ import com.nicenote.domain.repository.AccountRepository
 import com.nicenote.domain.repository.DashboardRepository
 import com.nicenote.domain.repository.DebtRepository
 import com.nicenote.domain.repository.ExportRepository
+import com.nicenote.domain.repository.ImportRepository
 import com.nicenote.domain.repository.ProjectRepository
 import com.nicenote.domain.repository.SubCategoryRepository
 import com.nicenote.domain.repository.TransactionRepository
@@ -43,6 +45,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindExportRepository(impl: ExportRepositoryImpl): ExportRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindImportRepository(impl: CsvImportRepositoryImpl): ImportRepository
 
     @Binds
     @Singleton

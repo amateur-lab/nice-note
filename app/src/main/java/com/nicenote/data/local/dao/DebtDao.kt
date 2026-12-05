@@ -3,6 +3,7 @@ package com.nicenote.data.local.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import com.nicenote.data.local.entity.DebtEntity
 import com.nicenote.data.local.model.DebtTotalsRow
 import com.nicenote.data.local.model.OpenDebtRow
@@ -20,6 +21,30 @@ interface DebtDao {
 
     @Query("SELECT * FROM debts WHERE issue_group_id = :issueGroupId LIMIT 1")
     suspend fun getByIssueGroupId(issueGroupId: String): DebtEntity?
+
+    /**
+     * CSV 导入的兜底匹配：linked_group_id 缺失时，按往来对象 + 债务方向找未结清债务。
+     * 返回列表供调用方检测歧义；多于一笔时拒绝导入，避免冲减到错误债务。
+     */
+    @Query(
+        """
+        SELECT d.* FROM debts d
+        INNER JOIN counterparties c ON c.id = d.counterparty_id
+        WHERE c.name = :name
+          AND d.direction = :direction
+          AND d.status = 'OPEN'
+          AND d.settled_cents < d.principal_cents
+        ORDER BY d.due_date_epoch IS NULL, d.due_date_epoch ASC, d.issue_group_id ASC
+        """,
+    )
+    suspend fun getOpenDebtsByCounterpartyName(
+        name: String,
+        direction: DebtDirection,
+    ): List<DebtEntity>
+
+    /** CSV 导入按事件重放已结清金额，不再走 settle 的业务上限守卫。 */
+    @Update
+    suspend fun update(debt: DebtEntity): Int
 
     @Query("SELECT COUNT(*) FROM debts")
     suspend fun count(): Int
