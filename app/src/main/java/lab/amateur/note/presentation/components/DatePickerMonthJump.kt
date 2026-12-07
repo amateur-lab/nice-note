@@ -24,8 +24,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import lab.amateur.note.R
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -43,7 +45,7 @@ internal fun YearMonthJumpDialog(
     yearRange: IntRange,
     onDismiss: () -> Unit,
     onConfirm: (year: Int, month: Int) -> Unit,
-    title: String = "跳转到年月",
+    title: String,
 ) {
     var selectedYear by rememberSaveable { mutableStateOf(initialYear) }
     var selectedMonth by rememberSaveable { mutableStateOf(initialMonth) }
@@ -64,11 +66,11 @@ internal fun YearMonthJumpDialog(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "上一年",
+                            contentDescription = stringResource(R.string.date_picker_previous_year),
                         )
                     }
                     Text(
-                        text = "${selectedYear}年",
+                        text = stringResource(R.string.date_picker_year, selectedYear),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     IconButton(
@@ -77,7 +79,7 @@ internal fun YearMonthJumpDialog(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "下一年",
+                            contentDescription = stringResource(R.string.date_picker_next_year),
                         )
                     }
                 }
@@ -96,7 +98,7 @@ internal fun YearMonthJumpDialog(
                             onClick = { selectedMonth = month },
                             label = {
                                 Text(
-                                    text = "${month}月",
+                                    text = stringResource(R.string.date_picker_month, month),
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
@@ -109,12 +111,12 @@ internal fun YearMonthJumpDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(selectedYear, selectedMonth) }) {
-                Text(text = "跳转")
+                Text(text = stringResource(R.string.date_picker_jump))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     )

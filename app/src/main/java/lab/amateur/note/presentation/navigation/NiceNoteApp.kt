@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -30,12 +31,12 @@ import lab.amateur.note.presentation.export.ExportRoute
 
 private enum class MainTab(
     val route: String,
-    val label: String,
+    val labelRes: Int,
     val iconRes: Int,
 ) {
-    RECORDS("records", "记账", R.drawable.ic_nav_records),
-    OVERVIEW("overview", "账户透视", R.drawable.ic_nav_overview),
-    EXPORT("export", "导出备份", R.drawable.ic_nav_export),
+    RECORDS("records", R.string.nav_records, R.drawable.ic_nav_records),
+    OVERVIEW("overview", R.string.nav_overview, R.drawable.ic_nav_overview),
+    EXPORT("export", R.string.nav_export, R.drawable.ic_nav_export),
 }
 
 private const val ACCOUNT_DETAIL_ROUTE = "account/{accountId}"
@@ -79,10 +80,10 @@ fun NiceNoteApp() {
                             icon = {
                                 Icon(
                                     painter = painterResource(tab.iconRes),
-                                    contentDescription = tab.label,
+                                    contentDescription = stringResource(tab.labelRes),
                                 )
                             },
-                            label = { Text(text = tab.label) },
+                            label = { Text(text = stringResource(tab.labelRes)) },
                         )
                     }
                 }

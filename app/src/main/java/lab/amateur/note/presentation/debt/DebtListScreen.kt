@@ -32,11 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import lab.amateur.note.R
 import lab.amateur.note.domain.model.DebtDirection
 import lab.amateur.note.domain.model.DebtItem
 import lab.amateur.note.domain.model.DebtStatus
@@ -76,12 +78,12 @@ fun DebtListScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(text = "债务明细") },
+                title = { Text(text = stringResource(R.string.debt_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
+                            contentDescription = stringResource(R.string.common_back),
                         )
                     }
                 },
@@ -96,7 +98,7 @@ fun DebtListScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "加载中…",
+                    text = stringResource(R.string.common_loading),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -165,7 +167,9 @@ private fun DebtListContent(
         }
         if (visibleDebts.isEmpty()) {
             item(key = "debt-empty-${selectedTab.name}") {
-                DebtEmptyHint(text = "暂无${selectedTab.label}")
+                DebtEmptyHint(
+                    text = stringResource(R.string.debt_empty, selectedTab.label),
+                )
             }
         } else {
             items(
@@ -207,16 +211,16 @@ private fun DebtTotalsRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DebtTotalCard(
-            title = "应收款",
-            subtitle = "别人欠我",
+            title = stringResource(R.string.debt_receivable),
+            subtitle = stringResource(R.string.debt_receivable_hint),
             amountCents = receivableCents,
             count = receivableCount,
             amountColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
         DebtTotalCard(
-            title = "应还款",
-            subtitle = "我欠别人",
+            title = stringResource(R.string.debt_payable),
+            subtitle = stringResource(R.string.debt_payable_hint),
             amountCents = payableCents,
             count = payableCount,
             amountColor = MaterialTheme.colorScheme.error,
@@ -253,7 +257,7 @@ private fun DebtTotalCard(
                 color = amountColor,
             )
             Text(
-                text = "$count 笔未结清",
+                text = stringResource(R.string.debt_unsettled_count, count),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -267,7 +271,7 @@ private fun DebtSectionHeader(
     count: Int,
 ) {
     Text(
-        text = "$title（$count 笔）",
+        text = stringResource(R.string.debt_section_title, title, count),
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(start = 4.dp, top = 8.dp),
     )
@@ -291,9 +295,15 @@ private fun DebtRow(debt: DebtItem) {
     } else {
         MaterialTheme.colorScheme.error
     }
-    val dueText = debt.dueDateEpoch
-        ?.let { "到期日 ${TimeUtils.formatDateForDisplay(it)}" }
-        ?: "未设置到期日"
+    val dueDateEpoch = debt.dueDateEpoch
+    val dueText = if (dueDateEpoch != null) {
+        stringResource(
+            R.string.debt_due_date,
+            TimeUtils.formatDateForDisplay(dueDateEpoch),
+        )
+    } else {
+        stringResource(R.string.debt_no_due_date)
+    }
 
     Row(
         modifier = Modifier
@@ -313,8 +323,11 @@ private fun DebtRow(debt: DebtItem) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = "本金 ${formatCents(debt.principalCents)} · " +
-                    "已结清 ${formatCents(debt.settledCents)}",
+                text = stringResource(
+                    R.string.debt_principal_settled,
+                    formatCents(debt.principalCents),
+                    formatCents(debt.settledCents),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -326,7 +339,13 @@ private fun DebtRow(debt: DebtItem) {
                 color = amountColor,
             )
             Text(
-                text = if (isReceivable) "应收" else "应还",
+                text = stringResource(
+                    if (isReceivable) {
+                        R.string.debt_receivable_short
+                    } else {
+                        R.string.debt_payable_short
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

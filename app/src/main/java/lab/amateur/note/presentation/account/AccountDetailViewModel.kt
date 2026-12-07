@@ -3,6 +3,7 @@ package lab.amateur.note.presentation.account
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import lab.amateur.note.R
 import lab.amateur.note.domain.exception.DuplicateAccountNameException
 import lab.amateur.note.domain.model.Account
 import lab.amateur.note.domain.model.AccountLedgerEntry
@@ -31,8 +32,8 @@ data class AccountDetailUiState(
     val isDeleting: Boolean = false,
     /** 已确认该账户有流水引用，删除按钮置灰。 */
     val deleteBlocked: Boolean = false,
-    /** 一次性 Toast 文案；消费后清空。 */
-    val message: String? = null,
+    /** 一次性 Toast 文案资源；消费后清空。 */
+    val messageRes: Int? = null,
     /** 删除成功事件；界面据此返回上一页。 */
     val isDeleted: Boolean = false,
 )
@@ -44,7 +45,7 @@ private data class AccountDetailActionState(
     val isDeleteDialogVisible: Boolean = false,
     val isDeleting: Boolean = false,
     val deleteBlocked: Boolean = false,
-    val message: String? = null,
+    val messageRes: Int? = null,
     val isDeleted: Boolean = false,
 )
 
@@ -76,7 +77,7 @@ class AccountDetailViewModel @Inject constructor(
             isDeleteDialogVisible = action.isDeleteDialogVisible,
             isDeleting = action.isDeleting,
             deleteBlocked = action.deleteBlocked,
-            message = action.message,
+            messageRes = action.messageRes,
             isDeleted = action.isDeleted,
         )
     }.stateIn(
@@ -135,7 +136,7 @@ class AccountDetailViewModel @Inject constructor(
     fun onDeleteClick() {
         if (actionState.value.isDeleting || actionState.value.deleteBlocked) return
         actionState.update {
-            it.copy(isDeleteDialogVisible = true, message = null)
+            it.copy(isDeleteDialogVisible = true, messageRes = null)
         }
     }
 
@@ -151,7 +152,7 @@ class AccountDetailViewModel @Inject constructor(
     fun deleteAccount() {
         if (actionState.value.isDeleting || actionState.value.isDeleted) return
         viewModelScope.launch {
-            actionState.update { it.copy(isDeleting = true, message = null) }
+            actionState.update { it.copy(isDeleting = true, messageRes = null) }
             try {
                 val deleted = deleteAccountUseCase(accountId)
                 actionState.update { state ->
@@ -166,7 +167,7 @@ class AccountDetailViewModel @Inject constructor(
                             isDeleting = false,
                             isDeleteDialogVisible = false,
                             deleteBlocked = true,
-                            message = "该账户下已有流水记录，为保证账单完整，无法删除，请使用停用",
+                            messageRes = R.string.account_delete_blocked,
                         )
                     }
                 }
@@ -177,7 +178,7 @@ class AccountDetailViewModel @Inject constructor(
                     it.copy(
                         isDeleting = false,
                         isDeleteDialogVisible = false,
-                        message = "删除失败，请重试",
+                        messageRes = R.string.account_delete_failed,
                     )
                 }
             }
@@ -186,6 +187,6 @@ class AccountDetailViewModel @Inject constructor(
 
     /** Toast 展示后清空一次性消息，避免重组或旋转屏幕时重复弹出。 */
     fun consumeMessage() {
-        actionState.update { it.copy(message = null) }
+        actionState.update { it.copy(messageRes = null) }
     }
 }

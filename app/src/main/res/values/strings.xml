@@ -1,4 +1,250 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NiceNote</string>
+
+    <!-- 通用 -->
+    <string name="common_back">返回</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">确定</string>
+    <string name="common_delete">删除</string>
+    <string name="common_save">保存</string>
+    <string name="common_saving">保存中…</string>
+    <string name="common_loading">加载中…</string>
+    <string name="common_close">关闭</string>
+    <string name="common_got_it">知道了</string>
+    <string name="common_please_select">请选择</string>
+    <string name="common_more">更多</string>
+    <string name="common_retry">加载失败，点击重试</string>
+    <string name="common_disabled">已停用</string>
+    <string name="common_no_entries">暂无流水</string>
+    <string name="common_day_of_month">%1$d日</string>
+    <string name="date_start">开始日期</string>
+    <string name="date_end">结束日期</string>
+
+    <!-- 底部导航 -->
+    <string name="nav_records">记账</string>
+    <string name="nav_overview">账户透视</string>
+    <string name="nav_export">导出备份</string>
+
+    <!-- 账户详情 -->
+    <string name="account_detail_title">账户详情</string>
+    <string name="account_edit">编辑</string>
+    <string name="account_delete">删除账户</string>
+    <string name="account_not_found">账户不存在</string>
+    <string name="account_delete_confirm">确定要永久删除「%1$s」吗？删除后无法恢复。</string>
+    <string name="account_delete_blocked">该账户下已有流水记录，为保证账单完整，无法删除，请使用停用</string>
+    <string name="account_delete_failed">删除失败，请重试</string>
+    <string name="account_deleting">删除中…</string>
+    <string name="account_entries">流水</string>
+    <string name="account_disabled_suffix">%1$s · 已停用</string>
+    <string name="account_current_debt">当前欠款</string>
+    <string name="account_current_balance">当前余额</string>
+    <string name="account_credit_limit">额度</string>
+    <string name="account_remaining_credit">剩余额度</string>
+    <string name="account_billing_day">账单日：每月 %1$s 日</string>
+    <string name="account_due_day">还款日：每月 %1$s 日</string>
+    <string name="account_adjustment_target_debt">调整后目标欠款</string>
+    <string name="account_adjustment_target_balance">调整后目标余额</string>
+    <string name="account_debt_after">变更后欠款</string>
+    <string name="account_balance_after">变更后余额</string>
+
+    <!-- 账户新增/编辑 -->
+    <string name="account_add_title">新增账户</string>
+    <string name="account_edit_title">编辑账户</string>
+    <string name="account_name">账户名称</string>
+    <string name="account_type">账户类型</string>
+    <string name="account_type_locked">账户类型：%1$s（不可修改）</string>
+    <string name="account_credit_limit_yuan">额度（元）</string>
+    <string name="account_credit_limit_required_yuan">额度（元，必填）</string>
+    <string name="account_initial_debt_yuan">初始欠款（元）</string>
+    <string name="account_initial_balance_yuan">初始余额（元）</string>
+    <string name="account_amount_invalid">请输入不小于 0 且最多两位小数的金额</string>
+    <string name="account_credit_limit_invalid">请输入不小于 0 且最多两位小数的额度</string>
+    <string name="account_credit_limit_below_debt">额度不能小于当前欠款 %1$s</string>
+    <string name="account_credit_limit_below_initial">额度不能小于初始欠款 %1$s</string>
+    <string name="account_current_debt_value">当前欠款 %1$s</string>
+    <string name="account_billing_day_label">账单日（1-28）</string>
+    <string name="account_due_day_label">还款日（1-28）</string>
+    <string name="account_billing_day_required_label">账单日（1-28，必填）</string>
+    <string name="account_due_day_required_label">还款日（1-28，必填）</string>
+    <string name="account_days_missing">请选择账单日和还款日</string>
+    <string name="account_enabled">启用账户</string>
+    <string name="account_enabled_hint">停用后记账表单将不再显示该账户，历史流水不受影响</string>
+
+    <!-- 主界面/账户列表 -->
+    <string name="account_manage">账户管理</string>
+    <string name="category_manage">分类管理</string>
+    <string name="record_add">记一笔</string>
+    <string name="account_recent_records">最近记录</string>
+    <string name="account_net_assets">净资产：%1$s</string>
+    <string name="account_view_overview">查看账户透视</string>
+    <string name="account_view_overview_desc">前往账户透视</string>
+    <string name="account_invest_buy">投资买入</string>
+    <string name="account_invest_sell">投资卖出</string>
+    <string name="account_empty_with_accounts">暂无记录，点击右下角 + 记一笔开始记账</string>
+    <string name="account_empty_without_accounts">暂无账户，请从右上角菜单进入“账户管理”新增账户</string>
+
+    <!-- 分类管理 -->
+    <string name="category_title">分类管理</string>
+    <string name="category_add">新增分类</string>
+    <string name="category_edit_title">编辑分类</string>
+    <string name="category_empty">暂无分类，点击右下角 + 新增</string>
+    <string name="category_no_projects">暂无细项</string>
+    <string name="category_projects_summary">细项：%1$s</string>
+    <string name="category_project_disabled">%1$s（停用）</string>
+    <string name="category_delete_desc">删除分类</string>
+    <string name="category_delete_title">确认删除</string>
+    <string name="category_delete_confirm">确定要永久删除「%1$s」吗？删除后无法恢复。</string>
+    <string name="category_delete_blocked">该分类下已有历史流水，无法删除，请使用停用</string>
+    <string name="category_project_delete_blocked">该细项下已有历史流水，无法删除，请使用停用</string>
+    <string name="category_delete_failed">删除失败，请重试</string>
+    <string name="category_income_section">收入分类</string>
+    <string name="category_expense_section">支出分类</string>
+    <string name="category_type_prefix">收支类型：%1$s</string>
+    <string name="category_name">分类名称</string>
+    <string name="category_enabled">启用分类</string>
+    <string name="category_enabled_hint">停用后记账表单不再显示，历史记录不受影响</string>
+    <string name="category_projects_optional">细项（选填）</string>
+    <string name="category_projects_hint">同一个分类下可添加多个细项，例如：水果、正餐</string>
+    <string name="category_project_name">细项名称</string>
+    <string name="category_project_delete_desc">删除细项</string>
+    <string name="category_project_remove_desc">移除细项</string>
+    <string name="category_add_project">添加细项</string>
+
+    <!-- 账户透视 -->
+    <string name="dashboard_title">账户透视</string>
+    <string name="dashboard_accounts">账户</string>
+    <string name="dashboard_add_account">新增账户</string>
+    <string name="dashboard_total_assets">总资产</string>
+    <string name="dashboard_total_liabilities">总负债</string>
+    <string name="dashboard_net_assets">净资产</string>
+    <string name="dashboard_view_debt_desc">查看债务明细</string>
+    <string name="dashboard_period_title">%1$s收支</string>
+    <string name="dashboard_income">收入</string>
+    <string name="dashboard_expense">支出</string>
+    <string name="dashboard_balance">结余</string>
+    <string name="dashboard_category_title">%1$s分类</string>
+    <string name="dashboard_no_expense">暂无支出</string>
+    <string name="dashboard_no_income">暂无收入</string>
+    <string name="dashboard_investment_title">投资透视</string>
+    <string name="dashboard_investment_total">总投资资产（当前快照）</string>
+    <string name="dashboard_transfer_in_out">期间转入：%1$s | 期间转出：%2$s</string>
+    <string name="dashboard_trade_buy_sell">期间买入：%1$s | 期间卖出：%2$s</string>
+    <string name="dashboard_debt_total">欠款合计 %1$s</string>
+    <string name="dashboard_asset_total">合计 %1$s</string>
+    <string name="dashboard_remaining_credit">剩余额度 %1$s</string>
+    <string name="dashboard_last_entry">最近一笔 %1$s</string>
+    <string name="dashboard_debt">欠款</string>
+    <string name="dashboard_view_account_desc">查看账户详情</string>
+    <string name="dashboard_empty_accounts">暂无账户</string>
+
+    <!-- 债务明细 -->
+    <string name="debt_title">债务明细</string>
+    <string name="debt_receivable">应收款</string>
+    <string name="debt_payable">应还款</string>
+    <string name="debt_receivable_hint">别人欠我</string>
+    <string name="debt_payable_hint">我欠别人</string>
+    <string name="debt_unsettled_count">%1$d 笔未结清</string>
+    <string name="debt_receivable_short">应收</string>
+    <string name="debt_payable_short">应还</string>
+    <string name="debt_empty">暂无%1$s</string>
+    <string name="debt_section_title">%1$s（%2$d 笔）</string>
+    <string name="debt_due_date">到期日 %1$s</string>
+    <string name="debt_no_due_date">未设置到期日</string>
+    <string name="debt_principal_settled">本金 %1$s · 已结清 %2$s</string>
+
+    <!-- 导出备份 -->
+    <string name="export_title">导出备份</string>
+    <string name="export_range">导出范围</string>
+    <string name="export_partial_warning">时间范围导出是部分备份，只包含范围内流水，不能用于导入恢复；完整备份请选择“全部”。</string>
+    <string name="export_file_name">文件名</string>
+    <string name="export_file_name_required">请输入文件名</string>
+    <string name="export_file_name_hint">缺少 .csv 后缀时会自动补全</string>
+    <string name="export_exporting">正在导出…</string>
+    <string name="export_start">导出</string>
+    <string name="export_format_description">CSV 为 NiceNote v2 备份格式（UTF-8 带 BOM）：包含账户、分类、项目、往来对象、债务、交易组与分录；只有“全部”范围的完整备份可以导入恢复。</string>
+    <string name="export_import_title">导入备份</string>
+    <string name="export_import_select_file">选择 CSV 文件导入</string>
+    <string name="export_import_progress">正在导入 %1$d / %2$d 个交易组</string>
+    <string name="export_import_parsing">正在解析 CSV…</string>
+    <string name="export_import_description">仅支持 NiceNote v2 完整备份。导入会用备份替换当前账户、分类、项目、往来对象、流水与债务，并要求当前账本没有流水或债务；旧版 CSV 与时间范围导出的部分备份不能恢复。</string>
+    <string name="export_import_confirm_title">确认导入</string>
+    <string name="export_import_confirm_message">导入会用备份替换当前账户、分类、往来对象、流水与债务，要求当前账本没有流水或债务；仅支持“全部”范围导出的 v2 备份。是否继续？</string>
+    <string name="export_import_start">开始导入</string>
+    <string name="export_toast_partial_success">部分导出成功，共 %1$d 条分录；该文件不能用于恢复</string>
+    <string name="export_toast_success">备份导出成功，共 %1$d 条分录</string>
+    <string name="export_toast_import_success">导入成功：%1$d 个交易组，%2$d 条分录</string>
+    <string name="export_toast_failure">操作失败：%1$s</string>
+
+    <!-- 记账/修改记录 -->
+    <string name="record_edit_title">修改记录</string>
+    <string name="record_amount_invalid">请输入大于 0 且最多两位小数的金额</string>
+    <string name="record_amount_locked">该借款已有收款/还款记录，金额不可修改</string>
+    <string name="record_amount_exceeds_source">金额不能超过出款账户余额</string>
+    <string name="record_amount_exceeds_payer">金额不能超过付款账户余额</string>
+    <string name="record_amount_exceeds_transfer_out">金额不能超过转出账户余额</string>
+    <string name="record_amount_exceeds_credit_debt">金额不能超过信用卡当前欠款</string>
+    <string name="record_amount_exceeds_investment_cash">买入金额不能超过投资账户现金余额</string>
+    <string name="record_refund_exceeds_credit_debt">退款金额不能超过信用卡当前欠款</string>
+    <string name="record_amount_exceeds_debt">金额不能超过债务未结清余额</string>
+    <string name="record_same_account">转出账户与转入账户不能相同</string>
+    <string name="record_target_balance_invalid">请输入大于等于 0 且最多两位小数的金额</string>
+    <string name="record_target_balance_unchanged">目标余额与当前余额相同，无需调整</string>
+    <string name="record_adjustment_exceeds_limit">调整后的欠款不能超过信用卡额度</string>
+    <string name="record_original_target_balance">原目标余额 %1$s</string>
+    <string name="record_select_target_balance">请输入调整后的目标余额</string>
+    <string name="record_current_debt_and_limit">当前欠款 %1$s · 额度 %2$s</string>
+    <string name="record_current_balance">当前余额 %1$s</string>
+    <string name="record_target_balance_label">目标余额（元）</string>
+    <string name="record_amount_label">金额（元）</string>
+    <string name="record_amount_hint">最多两位小数</string>
+    <string name="record_time_label">时间</string>
+    <string name="record_source_account">出款账户</string>
+    <string name="record_receive_account">收款账户</string>
+    <string name="record_payer_account">付款账户</string>
+    <string name="record_due_date_label">约定还款日</string>
+    <string name="record_need_cash_account">需要至少一个借记卡/现金账户</string>
+    <string name="record_related_debt">关联债务</string>
+    <string name="record_no_open_receivable">当前没有未结清的应收款</string>
+    <string name="record_no_open_payable">当前没有未结清的应还款</string>
+    <string name="record_credit_card">信用卡</string>
+    <string name="record_need_cash_and_credit">需要至少一个借记卡/现金账户和一张信用卡</string>
+    <string name="record_credit_account">入账账户</string>
+    <string name="record_related_expense_optional">关联原支出（可选）</string>
+    <string name="record_need_non_investment">需要至少一个借记卡/现金/信用卡账户</string>
+    <string name="record_transfer_from">转出账户</string>
+    <string name="record_transfer_to">转入账户</string>
+    <string name="record_need_two_non_credit">需要至少两个非信用卡账户</string>
+    <string name="record_investment_account">投资账户</string>
+    <string name="record_buy">买入</string>
+    <string name="record_sell">卖出</string>
+    <string name="record_need_investment">需要至少一个投资账户</string>
+    <string name="record_account">账户</string>
+    <string name="record_category">分类</string>
+    <string name="record_project_optional">细项（选填）</string>
+    <string name="record_category_disabled">原分类已停用，请重新选择</string>
+    <string name="record_no_categories">暂无可选分类，请先在“分类管理”中新增</string>
+    <string name="record_no_accounts">暂无可选账户，请先添加账户</string>
+    <string name="record_note_optional">备注（可选）</string>
+    <string name="record_counterparty">往来对象</string>
+    <string name="record_counterparty_hint">输入新名字将自动创建往来对象</string>
+    <string name="record_no_link">不关联</string>
+    <string name="record_earlier_expense">原支出记录（较早）</string>
+    <string name="record_project_none">不指定</string>
+    <string name="record_project_disabled">%1$s（已停用）</string>
+    <string name="record_debt_dropdown_settled">%1$s · 已结清%2$s</string>
+    <string name="record_debt_dropdown_open">%1$s · %2$s %3$s%4$s</string>
+    <string name="record_delete_title">删除记录</string>
+    <string name="record_delete_blocked">该借款已有收款/还款记录，请先删除相关收款/还款记录后再删除本笔借款。</string>
+    <string name="record_delete_message">删除后将回滚该笔交易对账户余额的影响，且不可恢复。</string>
+    <string name="record_time_picker_title">选择时间</string>
+
+    <!-- 日期选择组件 -->
+    <string name="date_picker_previous_year">上一年</string>
+    <string name="date_picker_next_year">下一年</string>
+    <string name="date_picker_year">%1$d年</string>
+    <string name="date_picker_month">%1$d月</string>
+    <string name="date_picker_jump">跳转</string>
+    <string name="date_picker_jump_start_month">跳转到开始月份</string>
+    <string name="date_picker_jump_end_month">跳转到结束月份</string>
 </resources>
