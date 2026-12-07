@@ -27,7 +27,7 @@ fun <T> DropdownField(
     label: String,
     selected: T?,
     options: List<T>,
-    optionLabel: (T) -> String,
+    optionLabel: @Composable (T) -> String,
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -46,7 +46,7 @@ fun <T> DropdownField(
         modifier = modifier.fillMaxWidth(),
     ) {
         OutlinedTextField(
-            value = selected?.let(optionLabel).orEmpty(),
+            value = if (selected != null) optionLabel(selected) else "",
             onValueChange = {},
             readOnly = true,
             enabled = enabled,

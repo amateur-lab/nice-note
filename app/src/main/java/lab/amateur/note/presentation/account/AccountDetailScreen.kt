@@ -33,11 +33,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import lab.amateur.note.R
 import lab.amateur.note.domain.model.Account
 import lab.amateur.note.domain.model.AccountLedgerEntry
 import lab.amateur.note.domain.model.AccountType
@@ -58,8 +60,10 @@ fun AccountDetailRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    LaunchedEffect(uiState.message) {
-        uiState.message?.let { message ->
+    val messageRes = uiState.messageRes
+    val message = if (messageRes != null) stringResource(messageRes) else null
+    LaunchedEffect(messageRes) {
+        if (message != null) {
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             viewModel.consumeMessage()
         }
@@ -101,19 +105,21 @@ fun AccountDetailScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(text = account?.name ?: "账户详情") },
+                title = {
+                    Text(text = account?.name ?: stringResource(R.string.account_detail_title))
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
+                            contentDescription = stringResource(R.string.common_back),
                         )
                     }
                 },
                 actions = {
                     if (account != null) {
                         TextButton(onClick = onEditClick) {
-                            Text(text = "编辑")
+                            Text(text = stringResource(R.string.account_edit))
                         }
                         IconButton(
                             onClick = onDeleteClick,
@@ -121,7 +127,7 @@ fun AccountDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Delete,
-                                contentDescription = "删除账户",
+                                contentDescription = stringResource(R.string.account_delete),
                                 tint = if (uiState.deleteBlocked || uiState.isDeleting) {
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                                 } else {
@@ -136,12 +142,12 @@ fun AccountDetailScreen(
     ) { innerPadding ->
         when {
             uiState.isLoading -> DetailCenteredHint(
-                text = "加载中…",
+                text = stringResource(R.string.common_loading),
                 modifier = Modifier.padding(innerPadding),
             )
 
             account == null -> DetailCenteredHint(
-                text = "账户不存在",
+                text = stringResource(R.string.account_not_found),
                 modifier = Modifier.padding(innerPadding),
             )
 
@@ -168,9 +174,9 @@ fun AccountDetailScreen(
     if (account != null && uiState.isDeleteDialogVisible) {
         AlertDialog(
             onDismissRequest = { if (!uiState.isDeleting) onDismissDeleteDialog() },
-            title = { Text(text = "删除账户") },
+            title = { Text(text = stringResource(R.string.account_delete)) },
             text = {
-                Text(text = "确定要永久删除「${account.name}」吗？删除后无法恢复。")
+                Text(text = stringResource(R.string.account_delete_confirm, account.name))
             },
             confirmButton = {
                 TextButton(
@@ -178,7 +184,11 @@ fun AccountDetailScreen(
                     enabled = !uiState.isDeleting,
                 ) {
                     Text(
-                        text = if (uiState.isDeleting) "删除中…" else "删除",
+                        text = if (uiState.isDeleting) {
+                            stringResource(R.string.account_deleting)
+                        } else {
+                            stringResource(R.string.common_delete)
+                        },
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -188,7 +198,7 @@ fun AccountDetailScreen(
                     onClick = onDismissDeleteDialog,
                     enabled = !uiState.isDeleting,
                 ) {
-                    Text(text = "取消")
+                    Text(text = stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -211,7 +221,7 @@ private fun AccountDetailContent(
         }
         item(key = "entries-title") {
             Text(
-                text = "流水",
+                text = stringResource(R.string.account_entries),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp),
             )
@@ -219,7 +229,7 @@ private fun AccountDetailContent(
         if (entries.isEmpty()) {
             item(key = "entries-empty") {
                 Text(
-                    text = "暂无流水",
+                    text = stringResource(R.string.common_no_entries),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
@@ -249,8 +259,14 @@ private fun AccountSummaryCard(account: Account) {
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = account.type.displayName() +
-                            if (account.enabled) "" else " · 已停用",
+                        text = if (account.enabled) {
+                            account.type.displayName()
+                        } else {
+                            stringResource(
+                                R.string.account_disabled_suffix,
+                                account.type.displayName(),
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -258,7 +274,13 @@ private fun AccountSummaryCard(account: Account) {
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = if (account.type == AccountType.CREDIT) "当前欠款" else "当前余额",
+                text = stringResource(
+                    if (account.type == AccountType.CREDIT) {
+                        R.string.account_current_debt
+                    } else {
+                        R.string.account_current_balance
+                    },
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -272,23 +294,35 @@ private fun AccountSummaryCard(account: Account) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     AccountMetric(
-                        label = "额度",
+                        label = stringResource(R.string.account_credit_limit),
                         amountCents = account.creditLimitCents ?: 0L,
                         modifier = Modifier.weight(1f),
                     )
                     AccountMetric(
-                        label = "剩余额度",
+                        label = stringResource(R.string.account_remaining_credit),
                         amountCents = (account.creditLimitCents ?: 0L) - account.balanceCents,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "账单日 ${account.billingDay ?: "-"} 日 · " +
-                        "还款日 ${account.dueDay ?: "-"} 日",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(
+                            R.string.account_billing_day,
+                            account.billingDay?.toString() ?: "-",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.account_due_day,
+                            account.dueDay?.toString() ?: "-",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -334,11 +368,13 @@ private fun AccountEntryRow(
     // 余额调整分录保存的是逻辑目标余额，改历史调整时当前余额还会叠加后续交易。
     val balanceLabel = when {
         entry.semanticType == SemanticType.ADJUSTMENT && isCreditAccount ->
-            "调整后目标欠款"
+            stringResource(R.string.account_adjustment_target_debt)
 
-        entry.semanticType == SemanticType.ADJUSTMENT -> "调整后目标余额"
-        isCreditAccount -> "变更后欠款"
-        else -> "变更后余额"
+        entry.semanticType == SemanticType.ADJUSTMENT ->
+            stringResource(R.string.account_adjustment_target_balance)
+
+        isCreditAccount -> stringResource(R.string.account_debt_after)
+        else -> stringResource(R.string.account_balance_after)
     }
     val subtitle = buildList {
         add(entry.semanticType.displayName())

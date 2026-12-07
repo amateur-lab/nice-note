@@ -23,9 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import lab.amateur.note.R
 import lab.amateur.note.domain.model.AccountType
 import lab.amateur.note.presentation.components.DropdownField
 import lab.amateur.note.presentation.theme.NiceNoteTheme
@@ -73,7 +75,7 @@ fun AddAccountDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text(text = "新增账户") },
+        title = { Text(text = stringResource(R.string.account_add_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -82,7 +84,7 @@ fun AddAccountDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(text = "账户名称") },
+                    label = { Text(text = stringResource(R.string.account_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -91,13 +93,21 @@ fun AddAccountDialog(
                     value = balanceText,
                     onValueChange = { balanceText = it },
                     label = {
-                        Text(text = if (isCreditCard) "初始欠款（元）" else "初始余额（元）")
+                        Text(
+                            text = stringResource(
+                                if (isCreditCard) {
+                                    R.string.account_initial_debt_yuan
+                                } else {
+                                    R.string.account_initial_balance_yuan
+                                },
+                            ),
+                        )
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = balanceInvalid,
                     supportingText = if (balanceInvalid) {
-                        { Text(text = "请输入不小于 0 且最多两位小数的金额") }
+                        { Text(text = stringResource(R.string.account_amount_invalid)) }
                     } else {
                         null
                     },
@@ -113,7 +123,7 @@ fun AddAccountDialog(
                         value = selectedType.displayName(),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text(text = "账户类型") },
+                        label = { Text(text = stringResource(R.string.account_type)) },
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeMenuExpanded)
                         },
@@ -141,17 +151,21 @@ fun AddAccountDialog(
                     OutlinedTextField(
                         value = creditLimitText,
                         onValueChange = { creditLimitText = it },
-                        label = { Text(text = "额度（元，必填）") },
+                        label = {
+                            Text(text = stringResource(R.string.account_credit_limit_required_yuan))
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         isError = creditLimitInvalid || creditLimitTooLow,
                         supportingText = if (creditLimitInvalid) {
-                            { Text(text = "请输入不小于 0 且最多两位小数的额度") }
+                            { Text(text = stringResource(R.string.account_credit_limit_invalid)) }
                         } else if (creditLimitTooLow) {
                             {
                                 Text(
-                                    text = "额度不能小于初始欠款 " +
+                                    text = stringResource(
+                                        R.string.account_credit_limit_below_initial,
                                         formatCents(initialBalanceCents ?: 0L),
+                                    ),
                                 )
                             }
                         } else {
@@ -161,19 +175,19 @@ fun AddAccountDialog(
                     )
 
                     DropdownField(
-                        label = "账单日（1-28，必填）",
+                        label = stringResource(R.string.account_billing_day_required_label),
                         selected = billingDay,
                         options = dayOptions,
-                        optionLabel = { "${it}日" },
+                        optionLabel = { stringResource(R.string.common_day_of_month, it) },
                         onSelected = { billingDay = it },
                         enabled = !isSaving,
                     )
 
                     DropdownField(
-                        label = "还款日（1-28，必填）",
+                        label = stringResource(R.string.account_due_day_required_label),
                         selected = dueDay,
                         options = dayOptions,
-                        optionLabel = { "${it}日" },
+                        optionLabel = { stringResource(R.string.common_day_of_month, it) },
                         onSelected = { dueDay = it },
                         enabled = !isSaving,
                     )
@@ -203,12 +217,18 @@ fun AddAccountDialog(
                 },
                 enabled = canSave,
             ) {
-                Text(text = if (isSaving) "保存中…" else "保存")
+                Text(
+                    text = if (isSaving) {
+                        stringResource(R.string.common_saving)
+                    } else {
+                        stringResource(R.string.common_save)
+                    },
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     )

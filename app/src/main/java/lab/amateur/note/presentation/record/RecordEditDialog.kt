@@ -47,12 +47,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import lab.amateur.note.R
 import lab.amateur.note.domain.model.Account
 import lab.amateur.note.domain.model.AccountType
 import lab.amateur.note.domain.model.DebtDirection
@@ -149,11 +151,30 @@ private fun RecentExpense.linkLabel(): String {
     return "$date · ${formatCents(amountCents)}$account$noteText"
 }
 
+@Composable
 private fun DebtItem.dropdownLabel(): String {
     val due = dueDateEpoch?.let { " · ${TimeUtils.formatDateForDisplay(it)}" }.orEmpty()
-    if (remainingCents == 0L) return "$counterpartyName · 已结清$due"
-    val kind = if (direction == DebtDirection.LEND) "应收" else "应还"
-    return "$counterpartyName · $kind ${formatCents(remainingCents)}$due"
+    if (remainingCents == 0L) {
+        return stringResource(
+            R.string.record_debt_dropdown_settled,
+            counterpartyName,
+            due,
+        )
+    }
+    val kind = stringResource(
+        if (direction == DebtDirection.LEND) {
+            R.string.debt_receivable_short
+        } else {
+            R.string.debt_payable_short
+        },
+    )
+    return stringResource(
+        R.string.record_debt_dropdown_open,
+        counterpartyName,
+        kind,
+        formatCents(remainingCents),
+        due,
+    )
 }
 
 /**
@@ -401,8 +422,10 @@ fun RecordEditDialog(
     }
     // 关联原支出下拉：首项“不关联”。编辑较早的退款时，已关联记录可能
     // 不在最近 20 条内，补一个占位项避免保存时丢失关联。
+    val noLinkLabel = stringResource(R.string.record_no_link)
+    val earlierExpenseLabel = stringResource(R.string.record_earlier_expense)
     val expenseOptions = buildList {
-        add(ExpenseLinkOption(null, "不关联"))
+        add(ExpenseLinkOption(null, noLinkLabel))
         uiState.recentExpenses.forEach { expense ->
             add(ExpenseLinkOption(expense.groupId, expense.linkLabel()))
         }
@@ -412,7 +435,7 @@ fun RecordEditDialog(
         if (recordType == RecordType.REFUND && linkedId != null &&
             none { it.groupId == linkedId }
         ) {
-            add(ExpenseLinkOption(linkedId, "原支出记录（较早）"))
+            add(ExpenseLinkOption(linkedId, earlierExpenseLabel))
         }
     }
     // 已有后续收款/还款的借出/借入：金额与类型锁定，只允许改往来对象/到期日/备注。
@@ -446,19 +469,25 @@ fun RecordEditDialog(
     } else {
         null
     }
+    val noProjectLabel = stringResource(R.string.record_project_none)
+    val disabledProject = currentEditingProject?.takeIf { project ->
+        !project.enabled && enabledCategoryProjects.none { it.id == project.id }
+    }
+    val disabledProjectLabel = if (disabledProject != null) {
+        stringResource(R.string.record_project_disabled, disabledProject.name)
+    } else {
+        null
+    }
     val projectOptions = buildList {
-        add(ProjectOption(id = null, label = "不指定"))
+        add(ProjectOption(id = null, label = noProjectLabel))
         enabledCategoryProjects.forEach { project ->
             add(ProjectOption(id = project.id, label = project.name))
         }
-        if (currentEditingProject != null &&
-            !currentEditingProject.enabled &&
-            enabledCategoryProjects.none { it.id == currentEditingProject.id }
-        ) {
+        if (disabledProject != null && disabledProjectLabel != null) {
             add(
                 ProjectOption(
-                    id = currentEditingProject.id,
-                    label = "${currentEditingProject.name}（已停用）",
+                    id = disabledProject.id,
+                    label = disabledProjectLabel,
                 ),
             )
         }
@@ -521,19 +550,21 @@ fun RecordEditDialog(
         selectedAccountId == selectedTargetAccountId
 
     val amountSupportText = when {
-        issueAmountLocked -> "该借款已有收款/还款记录，金额不可修改"
-        amountInvalid -> "请输入大于 0 且最多两位小数的金额"
-        sourceBalanceInsufficient -> when {
-            isDebtOut -> "金额不能超过出款账户余额"
-            isRepay -> "金额不能超过付款账户余额"
-            else -> "金额不能超过转出账户余额"
-        }
+        issueAmountLocked -> stringResource(R.string.record_amount_locked)
+        amountInvalid -> stringResource(R.string.record_amount_invalid)
+        sourceBalanceInsufficient -> stringResource(
+            when {
+                isDebtOut -> R.string.record_amount_exceeds_source
+                isRepay -> R.string.record_amount_exceeds_payer
+                else -> R.string.record_amount_exceeds_transfer_out
+            },
+        )
 
-        cardDebtInsufficient -> "金额不能超过信用卡当前欠款"
-        buyCashInsufficient -> "买入金额不能超过投资账户现金余额"
-        refundCreditInsufficient -> "退款金额不能超过信用卡当前欠款"
-        debtRemainingInsufficient -> "金额不能超过债务未结清余额"
-        sameAccount -> "转出账户与转入账户不能相同"
+        cardDebtInsufficient -> stringResource(R.string.record_amount_exceeds_credit_debt)
+        buyCashInsufficient -> stringResource(R.string.record_amount_exceeds_investment_cash)
+        refundCreditInsufficient -> stringResource(R.string.record_refund_exceeds_credit_debt)
+        debtRemainingInsufficient -> stringResource(R.string.record_amount_exceeds_debt)
+        sameAccount -> stringResource(R.string.record_same_account)
         else -> null
     }
     val amountHasError = !issueAmountLocked && amountSupportText != null
@@ -542,34 +573,46 @@ fun RecordEditDialog(
     val targetBalanceCents = parseYuanToCents(targetBalanceText)
     val adjustmentTargetError = when {
         targetBalanceText.isNotBlank() && targetBalanceCents == null ->
-            "请输入大于等于 0 且最多两位小数的金额"
+            stringResource(R.string.record_target_balance_invalid)
 
         targetBalanceCents != null && !isEditing && selectedAccount != null &&
             targetBalanceCents == selectedAccount.balanceCents ->
-            "目标余额与当前余额相同，无需调整"
+            stringResource(R.string.record_target_balance_unchanged)
 
         targetBalanceCents != null && selectedAccount != null &&
             selectedAccount.type == AccountType.CREDIT &&
             selectedAccount.creditLimitCents != null &&
             targetBalanceCents > selectedAccount.creditLimitCents ->
-            "调整后的欠款不能超过信用卡额度"
+            stringResource(R.string.record_adjustment_exceeds_limit)
 
         else -> null
     }
     // 编辑历史余额调整时，目标余额是“当时”的余额；后续交易会另行叠加到当前余额。
-    val historicalAdjustmentTargetText = editingDetail?.targetBalanceCents
+    val historicalTargetCents = editingDetail?.targetBalanceCents
         ?.takeIf { isEditing && recordType == RecordType.ADJUSTMENT }
-        ?.let { "原目标余额 ${formatCents(it)} · " }
-        .orEmpty()
+    val historicalAdjustmentTargetText = if (historicalTargetCents != null) {
+        stringResource(
+            R.string.record_original_target_balance,
+            formatCents(historicalTargetCents),
+        ) + " · "
+    } else {
+        ""
+    }
     val adjustmentSupportText = when {
-        selectedAccount == null -> "请输入调整后的目标余额"
+        selectedAccount == null -> stringResource(R.string.record_select_target_balance)
         selectedAccount.type == AccountType.CREDIT ->
             historicalAdjustmentTargetText +
-                "当前欠款 ${formatCents(selectedAccount.balanceCents)} · 额度 " +
-                formatCents(selectedAccount.creditLimitCents ?: 0L)
+                stringResource(
+                    R.string.record_current_debt_and_limit,
+                    formatCents(selectedAccount.balanceCents),
+                    formatCents(selectedAccount.creditLimitCents ?: 0L),
+                )
 
         else -> historicalAdjustmentTargetText +
-            "当前余额 ${formatCents(selectedAccount.balanceCents)}"
+            stringResource(
+                R.string.record_current_balance,
+                formatCents(selectedAccount.balanceCents),
+            )
     }
 
     val canSave = formReady && !uiState.isSaving && when (recordType) {
@@ -625,7 +668,13 @@ fun RecordEditDialog(
                 topBar = {
                     TopAppBar(
                         title = {
-                            Text(text = if (isEditing) "修改记录" else "记一笔")
+                            Text(
+                                text = if (isEditing) {
+                                    stringResource(R.string.record_edit_title)
+                                } else {
+                                    stringResource(R.string.record_add)
+                                },
+                            )
                         },
                         navigationIcon = {
                             IconButton(
@@ -634,7 +683,7 @@ fun RecordEditDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "关闭",
+                                    contentDescription = stringResource(R.string.common_close),
                                 )
                             }
                         },
@@ -645,7 +694,7 @@ fun RecordEditDialog(
                                     enabled = formReady && !uiState.isSaving,
                                 ) {
                                     Text(
-                                        text = "删除",
+                                        text = stringResource(R.string.common_delete),
                                         color = MaterialTheme.colorScheme.error,
                                     )
                                 }
@@ -795,7 +844,13 @@ fun RecordEditDialog(
                                 },
                                 enabled = canSave,
                             ) {
-                                Text(text = if (uiState.isSaving) "保存中…" else "保存")
+                                Text(
+                                    text = if (uiState.isSaving) {
+                                        stringResource(R.string.common_saving)
+                                    } else {
+                                        stringResource(R.string.common_save)
+                                    },
+                                )
                             }
                         },
                     )
@@ -868,7 +923,13 @@ fun RecordEditDialog(
                                 OutlinedTextField(
                                     value = targetBalanceText,
                                     onValueChange = { targetBalanceText = it },
-                                    label = { Text(text = "目标余额（元）") },
+                                    label = {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.record_target_balance_label,
+                                            ),
+                                        )
+                                    },
                                     singleLine = true,
                                     enabled = !uiState.isSaving,
                                     keyboardOptions = KeyboardOptions(
@@ -892,7 +953,9 @@ fun RecordEditDialog(
                                 OutlinedTextField(
                                     value = amountText,
                                     onValueChange = { amountText = it },
-                                    label = { Text(text = "金额（元）") },
+                                    label = {
+                                        Text(text = stringResource(R.string.record_amount_label))
+                                    },
                                     singleLine = true,
                                     enabled = !uiState.isSaving && !issueAmountLocked,
                                     keyboardOptions = KeyboardOptions(
@@ -901,7 +964,8 @@ fun RecordEditDialog(
                                     isError = amountHasError,
                                     supportingText = {
                                         Text(
-                                            text = amountSupportText ?: "最多两位小数",
+                                            text = amountSupportText
+                                                ?: stringResource(R.string.record_amount_hint),
                                             color = if (amountHasError) {
                                                 MaterialTheme.colorScheme.error
                                             } else {
@@ -927,7 +991,7 @@ fun RecordEditDialog(
                                     horizontalAlignment = Alignment.Start,
                                 ) {
                                     Text(
-                                        text = "时间",
+                                        text = stringResource(R.string.record_time_label),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -941,11 +1005,13 @@ fun RecordEditDialog(
                             when (recordType) {
                                 RecordType.DEBT_LEND, RecordType.DEBT_BORROW -> {
                                     DropdownField(
-                                        label = if (recordType == RecordType.DEBT_LEND) {
-                                            "出款账户"
-                                        } else {
-                                            "收款账户"
-                                        },
+                                        label = stringResource(
+                                            if (recordType == RecordType.DEBT_LEND) {
+                                                R.string.record_source_account
+                                            } else {
+                                                R.string.record_receive_account
+                                            },
+                                        ),
                                         selected = sourceAccounts.firstOrNull {
                                             it.id == selectedAccountId
                                         },
@@ -979,7 +1045,7 @@ fun RecordEditDialog(
                                             horizontalAlignment = Alignment.Start,
                                         ) {
                                             Text(
-                                                text = "约定还款日",
+                                                text = stringResource(R.string.record_due_date_label),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme
                                                     .onSurfaceVariant,
@@ -987,24 +1053,30 @@ fun RecordEditDialog(
                                             Text(
                                                 text = dueDateEpoch?.let {
                                                     TimeUtils.formatDateForDisplay(it)
-                                                } ?: "请选择",
+                                                } ?: stringResource(
+                                                    R.string.common_please_select,
+                                                ),
                                                 style = MaterialTheme.typography.bodyLarge,
                                             )
                                         }
                                     }
 
                                     if (!uiState.isLoading && sourceAccounts.isEmpty()) {
-                                        FieldError("需要至少一个借记卡/现金账户")
+                                        FieldError(
+                                            stringResource(R.string.record_need_cash_account),
+                                        )
                                     }
                                 }
 
                                 RecordType.DEBT_RECEIVE, RecordType.DEBT_REPAY -> {
                                     DropdownField(
-                                        label = if (recordType == RecordType.DEBT_RECEIVE) {
-                                            "收款账户"
-                                        } else {
-                                            "付款账户"
-                                        },
+                                        label = stringResource(
+                                            if (recordType == RecordType.DEBT_RECEIVE) {
+                                                R.string.record_receive_account
+                                            } else {
+                                                R.string.record_payer_account
+                                            },
+                                        ),
                                         selected = sourceAccounts.firstOrNull {
                                             it.id == selectedAccountId
                                         },
@@ -1016,7 +1088,7 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = "关联债务",
+                                        label = stringResource(R.string.record_related_debt),
                                         selected = selectedDebt,
                                         options = debtOptions,
                                         optionLabel = { it.dropdownLabel() },
@@ -1029,15 +1101,22 @@ fun RecordEditDialog(
 
                                     if (!uiState.isLoading) {
                                         when {
-                                            sourceAccounts.isEmpty() ->
-                                                FieldError("需要至少一个借记卡/现金账户")
+                                            sourceAccounts.isEmpty() -> FieldError(
+                                                stringResource(
+                                                    R.string.record_need_cash_account,
+                                                ),
+                                            )
 
                                             debtOptions.isEmpty() -> FieldError(
-                                                if (recordType == RecordType.DEBT_RECEIVE) {
-                                                    "当前没有未结清的应收款"
-                                                } else {
-                                                    "当前没有未结清的应还款"
-                                                },
+                                                stringResource(
+                                                    if (recordType ==
+                                                        RecordType.DEBT_RECEIVE
+                                                    ) {
+                                                        R.string.record_no_open_receivable
+                                                    } else {
+                                                        R.string.record_no_open_payable
+                                                    },
+                                                ),
                                             )
                                         }
                                     }
@@ -1045,7 +1124,7 @@ fun RecordEditDialog(
 
                                 RecordType.CREDIT_CARD_REPAY -> {
                                     DropdownField(
-                                        label = "付款账户",
+                                        label = stringResource(R.string.record_payer_account),
                                         selected = payerAccounts.firstOrNull {
                                             it.id == selectedAccountId
                                         },
@@ -1057,7 +1136,7 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = "信用卡",
+                                        label = stringResource(R.string.record_credit_card),
                                         selected = creditCards.firstOrNull {
                                             it.id == selectedTargetAccountId
                                         },
@@ -1071,13 +1150,15 @@ fun RecordEditDialog(
                                     if (!uiState.isLoading &&
                                         (payerAccounts.isEmpty() || creditCards.isEmpty())
                                     ) {
-                                        FieldError("需要至少一个借记卡/现金账户和一张信用卡")
+                                        FieldError(
+                                            stringResource(R.string.record_need_cash_and_credit),
+                                        )
                                     }
                                 }
 
                                 RecordType.REFUND -> {
                                     DropdownField(
-                                        label = "入账账户",
+                                        label = stringResource(R.string.record_credit_account),
                                         selected = nonInvestmentAccounts.firstOrNull {
                                             it.id == selectedAccountId
                                         },
@@ -1089,7 +1170,9 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = "关联原支出（可选）",
+                                        label = stringResource(
+                                            R.string.record_related_expense_optional,
+                                        ),
                                         selected = expenseOptions.firstOrNull {
                                             it.groupId == selectedExpenseGroupId
                                         },
@@ -1103,13 +1186,15 @@ fun RecordEditDialog(
                                     )
 
                                     if (!uiState.isLoading && nonInvestmentAccounts.isEmpty()) {
-                                        FieldError("需要至少一个借记卡/现金/信用卡账户")
+                                        FieldError(
+                                            stringResource(R.string.record_need_non_investment),
+                                        )
                                     }
                                 }
 
                                 RecordType.TRANSFER -> {
                                     DropdownField(
-                                        label = "转出账户",
+                                        label = stringResource(R.string.record_transfer_from),
                                         selected = sourceAccounts.firstOrNull {
                                             it.id == selectedAccountId
                                         },
@@ -1121,7 +1206,7 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = "转入账户",
+                                        label = stringResource(R.string.record_transfer_to),
                                         selected = targetAccounts.firstOrNull {
                                             it.id == selectedTargetAccountId
                                         },
@@ -1133,13 +1218,15 @@ fun RecordEditDialog(
                                     )
 
                                     if (!uiState.isLoading && nonCreditAccounts.size < 2) {
-                                        FieldError("需要至少两个非信用卡账户")
+                                        FieldError(
+                                            stringResource(R.string.record_need_two_non_credit),
+                                        )
                                     }
                                 }
 
                                 RecordType.INVEST_TRADE -> {
                                     DropdownField(
-                                        label = "投资账户",
+                                        label = stringResource(R.string.record_investment_account),
                                         selected = investmentAccounts.firstOrNull {
                                             it.id == selectedAccountId
                                         },
@@ -1154,25 +1241,35 @@ fun RecordEditDialog(
                                         FilterChip(
                                             selected = tradeSide == TradeSide.BUY,
                                             onClick = { tradeSideName = TradeSide.BUY.name },
-                                            label = { Text(text = "买入") },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(R.string.record_buy),
+                                                )
+                                            },
                                             enabled = !uiState.isSaving,
                                         )
                                         FilterChip(
                                             selected = tradeSide == TradeSide.SELL,
                                             onClick = { tradeSideName = TradeSide.SELL.name },
-                                            label = { Text(text = "卖出") },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(R.string.record_sell),
+                                                )
+                                            },
                                             enabled = !uiState.isSaving,
                                         )
                                     }
 
                                     if (!uiState.isLoading && investmentAccounts.isEmpty()) {
-                                        FieldError("需要至少一个投资账户")
+                                        FieldError(
+                                            stringResource(R.string.record_need_investment),
+                                        )
                                     }
                                 }
 
                                 RecordType.EXPENSE, RecordType.INCOME -> {
                                     DropdownField(
-                                        label = "账户",
+                                        label = stringResource(R.string.record_account),
                                         selected = selectedAccount,
                                         options = nonInvestmentAccounts,
                                         optionLabel = { it.name },
@@ -1182,7 +1279,7 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = "分类",
+                                        label = stringResource(R.string.record_category),
                                         selected = selectedSubCategory,
                                         options = subCategories,
                                         optionLabel = { it.name },
@@ -1196,7 +1293,7 @@ fun RecordEditDialog(
                                     )
 
                                     DropdownField(
-                                        label = "细项（选填）",
+                                        label = stringResource(R.string.record_project_optional),
                                         selected = selectedProject,
                                         options = projectOptions,
                                         optionLabel = { it.label },
@@ -1207,22 +1304,24 @@ fun RecordEditDialog(
 
                                     when {
                                         editingSubCategoryDisabled -> FieldError(
-                                            "原分类已停用，请重新选择",
+                                            stringResource(R.string.record_category_disabled),
                                         )
 
                                         uiState.areSubCategoriesLoaded &&
                                             subCategories.isEmpty() -> FieldError(
-                                            "暂无可选分类，请先在“分类管理”中新增",
+                                            stringResource(R.string.record_no_categories),
                                         )
 
                                         !uiState.isLoading && nonInvestmentAccounts.isEmpty() ->
-                                            FieldError("暂无可选账户，请先添加账户")
+                                            FieldError(
+                                                stringResource(R.string.record_no_accounts),
+                                            )
                                     }
                                 }
 
                                 RecordType.ADJUSTMENT -> {
                                     DropdownField(
-                                        label = "账户",
+                                        label = stringResource(R.string.record_account),
                                         selected = accounts.firstOrNull {
                                             it.id == selectedAccountId
                                         },
@@ -1234,7 +1333,9 @@ fun RecordEditDialog(
                                     )
 
                                     if (!uiState.isLoading && accounts.isEmpty()) {
-                                        FieldError("暂无可选账户，请先添加账户")
+                                        FieldError(
+                                            stringResource(R.string.record_no_accounts),
+                                        )
                                     }
                                 }
                             }
@@ -1242,7 +1343,7 @@ fun RecordEditDialog(
                             OutlinedTextField(
                                 value = note,
                                 onValueChange = { note = it },
-                                label = { Text(text = "备注（可选）") },
+                                label = { Text(text = stringResource(R.string.record_note_optional)) },
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
@@ -1307,20 +1408,20 @@ fun RecordEditDialog(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text(text = "删除记录") },
+            title = { Text(text = stringResource(R.string.record_delete_title)) },
             text = {
                 Text(
                     text = if (deleteBlockedBySettlement) {
-                        "该借款已有收款/还款记录，请先删除相关收款/还款记录后再删除本笔借款。"
+                        stringResource(R.string.record_delete_blocked)
                     } else {
-                        "删除后将回滚该笔交易对账户余额的影响，且不可恢复。"
+                        stringResource(R.string.record_delete_message)
                     },
                 )
             },
             confirmButton = {
                 if (deleteBlockedBySettlement) {
                     TextButton(onClick = { showDeleteConfirm = false }) {
-                        Text(text = "知道了")
+                        Text(text = stringResource(R.string.common_got_it))
                     }
                 } else {
                     TextButton(
@@ -1331,7 +1432,7 @@ fun RecordEditDialog(
                         enabled = !uiState.isSaving,
                     ) {
                         Text(
-                            text = "删除",
+                            text = stringResource(R.string.common_delete),
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -1339,7 +1440,15 @@ fun RecordEditDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text(text = if (deleteBlockedBySettlement) "关闭" else "取消")
+                    Text(
+                        text = stringResource(
+                            if (deleteBlockedBySettlement) {
+                                R.string.common_close
+                            } else {
+                                R.string.common_cancel
+                            },
+                        ),
+                    )
                 }
             },
         )
@@ -1384,10 +1493,12 @@ private fun CounterpartyField(
                 onValueChange(it)
                 expanded = true
             },
-            label = { Text(text = "往来对象") },
+            label = { Text(text = stringResource(R.string.record_counterparty)) },
             singleLine = true,
             enabled = enabled,
-            supportingText = { Text(text = "输入新名字将自动创建往来对象") },
+            supportingText = {
+                Text(text = stringResource(R.string.record_counterparty_hint))
+            },
             trailingIcon = {
                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
             },
@@ -1438,12 +1549,12 @@ private fun RecordDatePickerDialog(
                 },
                 enabled = datePickerState.selectedDateMillis != null,
             ) {
-                Text(text = "确定")
+                Text(text = stringResource(R.string.common_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     ) {
@@ -1469,7 +1580,7 @@ private fun RecordTimePickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = "选择时间") },
+        title = { Text(text = stringResource(R.string.record_time_picker_title)) },
         text = {
             Box(
                 modifier = Modifier.fillMaxWidth(),
@@ -1482,12 +1593,12 @@ private fun RecordTimePickerDialog(
             TextButton(
                 onClick = { onConfirm(timePickerState.hour, timePickerState.minute) },
             ) {
-                Text(text = "确定")
+                Text(text = stringResource(R.string.common_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     )

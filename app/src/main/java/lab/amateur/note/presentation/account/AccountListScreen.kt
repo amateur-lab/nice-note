@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -138,7 +139,7 @@ fun AccountListScreen(
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "更多",
+                            contentDescription = stringResource(R.string.common_more),
                         )
                     }
                     DropdownMenu(
@@ -146,14 +147,14 @@ fun AccountListScreen(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text(text = "账户管理") },
+                            text = { Text(text = stringResource(R.string.account_manage)) },
                             onClick = {
                                 menuExpanded = false
                                 onManageAccountsClick()
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text(text = "分类管理") },
+                            text = { Text(text = stringResource(R.string.category_manage)) },
                             onClick = {
                                 menuExpanded = false
                                 onManageCategoriesClick()
@@ -167,14 +168,14 @@ fun AccountListScreen(
             FloatingActionButton(onClick = onCreateRecordClick) {
                 Icon(
                     imageVector = Icons.Filled.Edit,
-                    contentDescription = "记一笔",
+                    contentDescription = stringResource(R.string.record_add),
                 )
             }
         },
     ) { innerPadding ->
         if (uiState.isLoading) {
             CenteredHint(
-                text = "加载中…",
+                text = stringResource(R.string.common_loading),
                 modifier = Modifier.padding(innerPadding),
             )
         } else {
@@ -217,7 +218,7 @@ private fun RecentRecordList(
             )
         }
         item(key = "recent-records-header") {
-            SectionHeader(text = "最近记录")
+            SectionHeader(text = stringResource(R.string.account_recent_records))
         }
 
         when {
@@ -300,7 +301,10 @@ private fun NetAssetsCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "净资产：${formatCents(netAssetsCents)}",
+                    text = stringResource(
+                        R.string.account_net_assets,
+                        formatCents(netAssetsCents),
+                    ),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (netAssetsCents < 0) {
@@ -311,14 +315,14 @@ private fun NetAssetsCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "查看账户透视",
+                    text = stringResource(R.string.account_view_overview),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "前往账户透视",
+                contentDescription = stringResource(R.string.account_view_overview_desc),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -339,9 +343,11 @@ private fun RecentRecordRow(
     // 投资交易按分录方向呈现为买入（现金流出）/卖出（现金流入），与收支的语义保持一致。
     val title = when {
         record.semanticType == SemanticType.INVEST_TRADE &&
-            record.tradeSide == TradeSide.BUY -> "投资买入"
+            record.tradeSide == TradeSide.BUY -> stringResource(R.string.account_invest_buy)
+
         record.semanticType == SemanticType.INVEST_TRADE &&
-            record.tradeSide == TradeSide.SELL -> "投资卖出"
+            record.tradeSide == TradeSide.SELL -> stringResource(R.string.account_invest_sell)
+
         else -> record.semanticType.displayName()
     }
     val isIncrease = record.amountIncreaseOrNull()
@@ -444,9 +450,9 @@ private fun EmptyRecentRecordsHint(hasAccounts: Boolean) {
     ) {
         Text(
             text = if (hasAccounts) {
-                "暂无记录，点击右下角 + 记一笔开始记账"
+                stringResource(R.string.account_empty_with_accounts)
             } else {
-                "暂无账户，请从右上角菜单进入“账户管理”新增账户"
+                stringResource(R.string.account_empty_without_accounts)
             },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -478,7 +484,7 @@ private fun PagingErrorFooter(onRetry: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         TextButton(onClick = onRetry) {
-            Text(text = "加载失败，点击重试")
+            Text(text = stringResource(R.string.common_retry))
         }
     }
 }

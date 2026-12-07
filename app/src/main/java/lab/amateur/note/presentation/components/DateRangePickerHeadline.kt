@@ -17,9 +17,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import lab.amateur.note.R
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -53,7 +55,7 @@ fun DateRangePickerHeadline(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeadlineDate(
-            text = startDateMillis?.toIsoDate() ?: "开始日期",
+            text = startDateMillis?.toIsoDate() ?: stringResource(R.string.date_start),
             onClick = { pickerTarget = RangeEndpoint.START },
         )
         Text(
@@ -62,7 +64,7 @@ fun DateRangePickerHeadline(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HeadlineDate(
-            text = endDateMillis?.toIsoDate() ?: "结束日期",
+            text = endDateMillis?.toIsoDate() ?: stringResource(R.string.date_end),
             onClick = { pickerTarget = RangeEndpoint.END },
         )
     }
@@ -90,8 +92,8 @@ fun DateRangePickerHeadline(
                 onDisplayedMonthChange(utcMonthStartMillis(year, month))
             },
             title = when (target) {
-                RangeEndpoint.START -> "跳转到开始月份"
-                RangeEndpoint.END -> "跳转到结束月份"
+                RangeEndpoint.START -> stringResource(R.string.date_picker_jump_start_month)
+                RangeEndpoint.END -> stringResource(R.string.date_picker_jump_end_month)
             },
         )
     }

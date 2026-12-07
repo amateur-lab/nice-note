@@ -41,11 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import lab.amateur.note.R
 import lab.amateur.note.domain.model.Account
 import lab.amateur.note.domain.model.AccountType
 import lab.amateur.note.domain.model.DashboardRangeOption
@@ -116,7 +118,7 @@ fun DashboardScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(title = { Text(text = "账户透视") })
+            TopAppBar(title = { Text(text = stringResource(R.string.dashboard_title)) })
         },
     ) { innerPadding ->
         if (uiState.isLoading) {
@@ -127,7 +129,7 @@ fun DashboardScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "加载中…",
+                    text = stringResource(R.string.common_loading),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -237,11 +239,11 @@ private fun DashboardContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "账户",
+                    text = stringResource(R.string.dashboard_accounts),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 TextButton(onClick = onAddAccountClick) {
-                    Text(text = "新增账户")
+                    Text(text = stringResource(R.string.dashboard_add_account))
                 }
             }
         }
@@ -268,7 +270,7 @@ private fun AssetSummaryCard(uiState: DashboardUiState) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
-                text = "总资产",
+                text = stringResource(R.string.dashboard_total_assets),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -281,13 +283,13 @@ private fun AssetSummaryCard(uiState: DashboardUiState) {
             Spacer(modifier = Modifier.height(20.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 SummaryMetric(
-                    label = "总负债",
+                    label = stringResource(R.string.dashboard_total_liabilities),
                     amountCents = uiState.totalLiabilitiesCents,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                 )
                 SummaryMetric(
-                    label = "净资产",
+                    label = stringResource(R.string.dashboard_net_assets),
                     amountCents = uiState.netAssetsCents,
                     color = if (uiState.netAssetsCents < 0) {
                         MaterialTheme.colorScheme.error
@@ -316,8 +318,8 @@ private fun DebtSummaryCards(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DebtCard(
-            title = "应收款",
-            subtitle = "别人欠我",
+            title = stringResource(R.string.debt_receivable),
+            subtitle = stringResource(R.string.debt_receivable_hint),
             amountCents = debtSummary.receivableCents,
             count = debtSummary.receivableCount,
             amountColor = MaterialTheme.colorScheme.primary,
@@ -325,8 +327,8 @@ private fun DebtSummaryCards(
             modifier = Modifier.weight(1f),
         )
         DebtCard(
-            title = "应还款",
-            subtitle = "我欠别人",
+            title = stringResource(R.string.debt_payable),
+            subtitle = stringResource(R.string.debt_payable_hint),
             amountCents = debtSummary.payableCents,
             count = debtSummary.payableCount,
             amountColor = MaterialTheme.colorScheme.error,
@@ -361,7 +363,7 @@ private fun DebtCard(
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "查看债务明细",
+                    contentDescription = stringResource(R.string.dashboard_view_debt_desc),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -378,7 +380,7 @@ private fun DebtCard(
                 color = amountColor,
             )
             Text(
-                text = "$count 笔未结清",
+                text = stringResource(R.string.debt_unsettled_count, count),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -401,7 +403,7 @@ private fun PeriodSummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${rangeLabel}收支",
+                    text = stringResource(R.string.dashboard_period_title, rangeLabel),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 RangeSelector(
@@ -413,19 +415,19 @@ private fun PeriodSummaryCard(
             Spacer(modifier = Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 SummaryMetric(
-                    label = "收入",
+                    label = stringResource(R.string.dashboard_income),
                     amountCents = uiState.periodSummary.incomeCents,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
                 SummaryMetric(
-                    label = "支出",
+                    label = stringResource(R.string.dashboard_expense),
                     amountCents = uiState.periodSummary.expenseCents,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                 )
                 SummaryMetric(
-                    label = "结余",
+                    label = stringResource(R.string.dashboard_balance),
                     amountCents = uiState.periodSummary.balanceCents,
                     color = if (uiState.periodSummary.balanceCents < 0) {
                         MaterialTheme.colorScheme.error
@@ -527,7 +529,7 @@ private fun CategoryBreakdownCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
-                text = "${rangeLabel}分类",
+                text = stringResource(R.string.dashboard_category_title, rangeLabel),
                 style = MaterialTheme.typography.titleMedium,
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -542,7 +544,11 @@ private fun CategoryBreakdownCard(
             }
             if (items.isEmpty()) {
                 Text(
-                    text = if (selectedTab == CategoryTab.EXPENSE) "暂无支出" else "暂无收入",
+                    text = if (selectedTab == CategoryTab.EXPENSE) {
+                        stringResource(R.string.dashboard_no_expense)
+                    } else {
+                        stringResource(R.string.dashboard_no_income)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
@@ -612,7 +618,7 @@ private fun InvestmentOverviewCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "投资透视",
+                    text = stringResource(R.string.dashboard_investment_title),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 RangeSelector(
@@ -623,7 +629,7 @@ private fun InvestmentOverviewCard(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "总投资资产（当前快照）",
+                text = stringResource(R.string.dashboard_investment_total),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -635,15 +641,21 @@ private fun InvestmentOverviewCard(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "期间转入：${formatCents(summary.transferInCents)} | " +
-                    "期间转出：${formatCents(summary.transferOutCents)}",
+                text = stringResource(
+                    R.string.dashboard_transfer_in_out,
+                    formatCents(summary.transferInCents),
+                    formatCents(summary.transferOutCents),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "期间买入：${formatCents(summary.buyCents)} | " +
-                    "期间卖出：${formatCents(summary.sellCents)}",
+                text = stringResource(
+                    R.string.dashboard_trade_buy_sell,
+                    formatCents(summary.buyCents),
+                    formatCents(summary.sellCents),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -671,9 +683,15 @@ private fun AccountGroupCard(
                 )
                 Text(
                     text = if (group.type == AccountType.CREDIT) {
-                        "欠款合计 ${formatCents(group.totalCents)}"
+                        stringResource(
+                            R.string.dashboard_debt_total,
+                            formatCents(group.totalCents),
+                        )
                     } else {
-                        "合计 ${formatCents(group.totalCents)}"
+                        stringResource(
+                            R.string.dashboard_asset_total,
+                            formatCents(group.totalCents),
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -715,8 +733,10 @@ private fun AccountRow(
                 },
             )
             val supportingText = when {
-                account.type == AccountType.CREDIT ->
-                    "剩余额度 ${formatCents(remainingCreditCents(account))}"
+                account.type == AccountType.CREDIT -> stringResource(
+                    R.string.dashboard_remaining_credit,
+                    formatCents(remainingCreditCents(account)),
+                )
 
                 else -> null
             }
@@ -728,16 +748,22 @@ private fun AccountRow(
                 )
             }
             // FR-06.2：账户列表展示最近一笔分录时间；无流水时明确标注。
+            val lastEntryAtEpoch = item.lastEntryAtEpoch
             Text(
-                text = item.lastEntryAtEpoch
-                    ?.let { "最近一笔 ${TimeUtils.formatDateTimeForDisplay(it)}" }
-                    ?: "暂无流水",
+                text = if (lastEntryAtEpoch != null) {
+                    stringResource(
+                        R.string.dashboard_last_entry,
+                        TimeUtils.formatDateTimeForDisplay(lastEntryAtEpoch),
+                    )
+                } else {
+                    stringResource(R.string.common_no_entries)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!account.enabled) {
                 Text(
-                    text = "已停用",
+                    text = stringResource(R.string.common_disabled),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -750,7 +776,7 @@ private fun AccountRow(
             )
             if (account.type == AccountType.CREDIT) {
                 Text(
-                    text = "欠款",
+                    text = stringResource(R.string.dashboard_debt),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -758,7 +784,7 @@ private fun AccountRow(
         }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = "查看账户详情",
+            contentDescription = stringResource(R.string.dashboard_view_account_desc),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -768,7 +794,7 @@ private fun AccountRow(
 private fun EmptyAccountsCard() {
     Card(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "暂无账户",
+            text = stringResource(R.string.dashboard_empty_accounts),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(20.dp),
@@ -811,12 +837,12 @@ private fun DashboardDateRangePickerDialog(
                 },
                 enabled = startMillis != null && endMillis != null,
             ) {
-                Text(text = "确定")
+                Text(text = stringResource(R.string.common_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     ) {

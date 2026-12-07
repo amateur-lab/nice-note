@@ -2,6 +2,7 @@ package lab.amateur.note.presentation.category
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import lab.amateur.note.R
 import lab.amateur.note.domain.exception.DuplicateProjectNameException
 import lab.amateur.note.domain.exception.DuplicateSubCategoryNameException
 import lab.amateur.note.domain.model.Project
@@ -49,8 +50,8 @@ data class CategoryManagementUiState(
     val editor: CategoryEditorState? = null,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
-    /** 一次性 Toast 文案；消费后清空。 */
-    val message: String? = null,
+    /** 一次性 Toast 文案资源；消费后清空。 */
+    val messageRes: Int? = null,
     /** 已确认存在历史流水引用的分类 id，删除按钮置灰。 */
     val blockedCategoryDeleteIds: Set<String> = emptySet(),
     /** 已确认存在历史流水引用的细项 id，删除按钮置灰。 */
@@ -61,7 +62,7 @@ private data class CategoryManagementActionState(
     val editor: CategoryEditorState? = null,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
-    val message: String? = null,
+    val messageRes: Int? = null,
     val blockedCategoryDeleteIds: Set<String> = emptySet(),
     val blockedProjectDeleteIds: Set<String> = emptySet(),
 )
@@ -89,7 +90,7 @@ class CategoryManagementViewModel @Inject constructor(
             editor = action.editor,
             isSaving = action.isSaving,
             errorMessage = action.errorMessage,
-            message = action.message,
+            messageRes = action.messageRes,
             blockedCategoryDeleteIds = action.blockedCategoryDeleteIds,
             blockedProjectDeleteIds = action.blockedProjectDeleteIds,
         )
@@ -276,7 +277,7 @@ class CategoryManagementViewModel @Inject constructor(
                             isSaving = false,
                             blockedCategoryDeleteIds =
                                 state.blockedCategoryDeleteIds + category.id,
-                            message = "该分类下已有历史流水，无法删除，请使用停用",
+                            messageRes = R.string.category_delete_blocked,
                         )
                     }
                 }
@@ -284,7 +285,7 @@ class CategoryManagementViewModel @Inject constructor(
                 throw e
             } catch (_: Exception) {
                 actionState.update {
-                    it.copy(isSaving = false, message = "删除失败，请重试")
+                    it.copy(isSaving = false, messageRes = R.string.category_delete_failed)
                 }
             }
         }
@@ -318,7 +319,7 @@ class CategoryManagementViewModel @Inject constructor(
                             isSaving = false,
                             blockedProjectDeleteIds =
                                 state.blockedProjectDeleteIds + projectId,
-                            message = "该细项下已有历史流水，无法删除，请使用停用",
+                            messageRes = R.string.category_project_delete_blocked,
                         )
                     }
                 }
@@ -326,7 +327,7 @@ class CategoryManagementViewModel @Inject constructor(
                 throw e
             } catch (_: Exception) {
                 actionState.update {
-                    it.copy(isSaving = false, message = "删除失败，请重试")
+                    it.copy(isSaving = false, messageRes = R.string.category_delete_failed)
                 }
             }
         }
@@ -334,7 +335,7 @@ class CategoryManagementViewModel @Inject constructor(
 
     /** Toast 展示后清空一次性消息，避免重组或旋转屏幕时重复弹出。 */
     fun consumeMessage() {
-        actionState.update { it.copy(message = null) }
+        actionState.update { it.copy(messageRes = null) }
     }
 
     /**

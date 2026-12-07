@@ -43,10 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import lab.amateur.note.R
 import lab.amateur.note.domain.model.Project
 import lab.amateur.note.domain.model.SubCategory
 import lab.amateur.note.domain.model.SubCategoryType
@@ -65,8 +67,10 @@ fun CategoryManagementRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    LaunchedEffect(uiState.message) {
-        uiState.message?.let { message ->
+    val messageRes = uiState.messageRes
+    val message = if (messageRes != null) stringResource(messageRes) else null
+    LaunchedEffect(messageRes) {
+        if (message != null) {
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             viewModel.consumeMessage()
         }
@@ -121,12 +125,12 @@ fun CategoryManagementScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(text = "分类管理") },
+                title = { Text(text = stringResource(R.string.category_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
+                            contentDescription = stringResource(R.string.common_back),
                         )
                     }
                 },
@@ -137,7 +141,7 @@ fun CategoryManagementScreen(
                 FloatingActionButton(onClick = { onAdd(selectedType) }) {
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = "新增分类",
+                        contentDescription = stringResource(R.string.category_add),
                     )
                 }
             }
@@ -151,7 +155,7 @@ fun CategoryManagementScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "加载中…",
+                    text = stringResource(R.string.common_loading),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -167,7 +171,19 @@ fun CategoryManagementScreen(
                         Tab(
                             selected = selectedTabIndex == index,
                             onClick = { selectedTabIndex = index },
-                            text = { Text(text = type.sectionTitle()) },
+                            text = {
+                                Text(
+                                    text = stringResource(
+                                        when (type) {
+                                            SubCategoryType.EXPENSE ->
+                                                R.string.category_expense_section
+
+                                            SubCategoryType.INCOME ->
+                                                R.string.category_income_section
+                                        },
+                                    ),
+                                )
+                            },
                         )
                     }
                 }
@@ -266,7 +282,7 @@ private fun CategoryList(
         if (categories.isEmpty()) {
             item(key = "empty") {
                 Text(
-                    text = "暂无分类，点击右下角 + 新增",
+                    text = stringResource(R.string.category_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 16.dp),
@@ -298,17 +314,23 @@ private fun CategoryRow(
     onEnabledChange: (Boolean) -> Unit,
     onDeleteRequest: () -> Unit,
 ) {
+    val projectLabels = mutableListOf<String>()
+    for (project in projects) {
+        projectLabels += if (project.enabled) {
+            project.name
+        } else {
+            stringResource(R.string.category_project_disabled, project.name)
+        }
+    }
+    val disabledLabel = stringResource(R.string.common_disabled)
+    val noProjectsLabel = stringResource(R.string.category_no_projects)
+    val projectsSummary = stringResource(
+        R.string.category_projects_summary,
+        projectLabels.joinToString("、"),
+    )
     val summary = buildList {
-        if (!category.enabled) add("已停用")
-        add(
-            if (projects.isEmpty()) {
-                "暂无细项"
-            } else {
-                "细项：" + projects.joinToString("、") { project ->
-                    if (project.enabled) project.name else "${project.name}（停用）"
-                }
-            },
-        )
+        if (!category.enabled) add(disabledLabel)
+        add(if (projects.isEmpty()) noProjectsLabel else projectsSummary)
     }.joinToString(" · ")
 
     Row(
@@ -345,7 +367,7 @@ private fun CategoryRow(
         ) {
             Icon(
                 imageVector = Icons.Filled.Delete,
-                contentDescription = "删除分类",
+                contentDescription = stringResource(R.string.category_delete_desc),
                 tint = if (deleteBlocked || isSaving) {
                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                 } else {
@@ -364,19 +386,21 @@ private fun DeleteConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = "确认删除") },
-        text = { Text(text = "确定要永久删除「$targetName」吗？删除后无法恢复。") },
+        title = { Text(text = stringResource(R.string.category_delete_title)) },
+        text = {
+            Text(text = stringResource(R.string.category_delete_confirm, targetName))
+        },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
-                    text = "删除",
+                    text = stringResource(R.string.common_delete),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     )
@@ -401,7 +425,13 @@ private fun CategoryEditorDialog(
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = {
-            Text(text = if (editor.categoryId == null) "新增分类" else "编辑分类")
+            Text(
+                text = if (editor.categoryId == null) {
+                    stringResource(R.string.category_add)
+                } else {
+                    stringResource(R.string.category_edit_title)
+                },
+            )
         },
         text = {
             Column(
@@ -409,14 +439,17 @@ private fun CategoryEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "收支类型：${editor.type.displayName()}",
+                    text = stringResource(
+                        R.string.category_type_prefix,
+                        editor.type.displayName(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = editor.name,
                     onValueChange = onNameChange,
-                    label = { Text(text = "分类名称") },
+                    label = { Text(text = stringResource(R.string.category_name)) },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -430,11 +463,11 @@ private fun CategoryEditorDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "启用分类",
+                                text = stringResource(R.string.category_enabled),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "停用后记账表单不再显示，历史记录不受影响",
+                                text = stringResource(R.string.category_enabled_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -448,11 +481,11 @@ private fun CategoryEditorDialog(
                 }
 
                 Text(
-                    text = "细项（选填）",
+                    text = stringResource(R.string.category_projects_optional),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = "同一个分类下可添加多个细项，例如：水果、正餐",
+                    text = stringResource(R.string.category_projects_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -466,7 +499,7 @@ private fun CategoryEditorDialog(
                         OutlinedTextField(
                             value = project.name,
                             onValueChange = { onProjectNameChange(index, it) },
-                            label = { Text(text = "细项名称") },
+                            label = { Text(text = stringResource(R.string.category_project_name)) },
                             singleLine = true,
                             enabled = !isSaving,
                             modifier = Modifier.weight(1f),
@@ -487,7 +520,8 @@ private fun CategoryEditorDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Delete,
-                                    contentDescription = "删除细项",
+                                    contentDescription =
+                                        stringResource(R.string.category_project_delete_desc),
                                     tint = if (deleteBlocked || isSaving) {
                                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                                     } else {
@@ -502,7 +536,8 @@ private fun CategoryEditorDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "移除细项",
+                                    contentDescription =
+                                        stringResource(R.string.category_project_remove_desc),
                                 )
                             }
                         }
@@ -510,7 +545,7 @@ private fun CategoryEditorDialog(
                 }
 
                 TextButton(onClick = onAddProjectRow, enabled = !isSaving) {
-                    Text(text = "添加细项")
+                    Text(text = stringResource(R.string.category_add_project))
                 }
 
                 if (errorMessage != null) {
@@ -527,12 +562,18 @@ private fun CategoryEditorDialog(
                 onClick = onSave,
                 enabled = editor.name.isNotBlank() && !isSaving,
             ) {
-                Text(text = if (isSaving) "保存中…" else "保存")
+                Text(
+                    text = if (isSaving) {
+                        stringResource(R.string.common_saving)
+                    } else {
+                        stringResource(R.string.common_save)
+                    },
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     )
@@ -541,11 +582,6 @@ private fun CategoryEditorDialog(
 private fun SubCategoryType.displayName(): String = when (this) {
     SubCategoryType.EXPENSE -> "支出"
     SubCategoryType.INCOME -> "收入"
-}
-
-private fun SubCategoryType.sectionTitle(): String = when (this) {
-    SubCategoryType.EXPENSE -> "支出分类"
-    SubCategoryType.INCOME -> "收入分类"
 }
 
 @Preview(showBackground = true, widthDp = 400, heightDp = 720)

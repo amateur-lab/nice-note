@@ -20,9 +20,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import lab.amateur.note.R
 import lab.amateur.note.domain.model.Account
 import lab.amateur.note.domain.model.AccountType
 import lab.amateur.note.presentation.components.DropdownField
@@ -70,14 +72,17 @@ fun AccountEditDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text(text = "编辑账户") },
+        title = { Text(text = stringResource(R.string.account_edit_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "账户类型：${account.type.displayName()}（不可修改）",
+                    text = stringResource(
+                        R.string.account_type_locked,
+                        account.type.displayName(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -85,7 +90,7 @@ fun AccountEditDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(text = "账户名称") },
+                    label = { Text(text = stringResource(R.string.account_name)) },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -95,7 +100,7 @@ fun AccountEditDialog(
                     OutlinedTextField(
                         value = creditLimitText,
                         onValueChange = { creditLimitText = it },
-                        label = { Text(text = "额度（元）") },
+                        label = { Text(text = stringResource(R.string.account_credit_limit_yuan)) },
                         singleLine = true,
                         enabled = !isSaving,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -103,11 +108,18 @@ fun AccountEditDialog(
                         supportingText = {
                             Text(
                                 text = when {
-                                    creditLimitMissing -> "请输入不小于 0 且最多两位小数的额度"
-                                    creditLimitBelowDebt ->
-                                        "额度不能小于当前欠款 ${formatCents(account.balanceCents)}"
+                                    creditLimitMissing ->
+                                        stringResource(R.string.account_credit_limit_invalid)
 
-                                    else -> "当前欠款 ${formatCents(account.balanceCents)}"
+                                    creditLimitBelowDebt -> stringResource(
+                                        R.string.account_credit_limit_below_debt,
+                                        formatCents(account.balanceCents),
+                                    )
+
+                                    else -> stringResource(
+                                        R.string.account_current_debt_value,
+                                        formatCents(account.balanceCents),
+                                    )
                                 },
                                 color = if (creditLimitMissing || creditLimitBelowDebt) {
                                     MaterialTheme.colorScheme.error
@@ -120,26 +132,26 @@ fun AccountEditDialog(
                     )
 
                     DropdownField(
-                        label = "账单日（1-28）",
+                        label = stringResource(R.string.account_billing_day_label),
                         selected = billingDay,
                         options = accountEditDayOptions,
-                        optionLabel = { "${it}日" },
+                        optionLabel = { stringResource(R.string.common_day_of_month, it) },
                         onSelected = { billingDay = it },
                         enabled = !isSaving,
                     )
 
                     DropdownField(
-                        label = "还款日（1-28）",
+                        label = stringResource(R.string.account_due_day_label),
                         selected = dueDay,
                         options = accountEditDayOptions,
-                        optionLabel = { "${it}日" },
+                        optionLabel = { stringResource(R.string.common_day_of_month, it) },
                         onSelected = { dueDay = it },
                         enabled = !isSaving,
                     )
 
                     if (daysMissing) {
                         Text(
-                            text = "请选择账单日和还款日",
+                            text = stringResource(R.string.account_days_missing),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -153,11 +165,11 @@ fun AccountEditDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "启用账户",
+                            text = stringResource(R.string.account_enabled),
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(
-                            text = "停用后记账表单将不再显示该账户，历史流水不受影响",
+                            text = stringResource(R.string.account_enabled_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -191,12 +203,18 @@ fun AccountEditDialog(
                 },
                 enabled = canSave,
             ) {
-                Text(text = if (isSaving) "保存中…" else "保存")
+                Text(
+                    text = if (isSaving) {
+                        stringResource(R.string.common_saving)
+                    } else {
+                        stringResource(R.string.common_save)
+                    },
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     )

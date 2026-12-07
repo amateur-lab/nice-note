@@ -41,10 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import lab.amateur.note.R
 import lab.amateur.note.presentation.theme.NiceNoteTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -90,31 +92,29 @@ fun ExportRoute(
     }
 
     val result = uiState.result
+    val resultToast = when (result) {
+        is ExportResult.ExportSuccess -> if (result.isPartial) {
+            stringResource(R.string.export_toast_partial_success, result.rowCount)
+        } else {
+            stringResource(R.string.export_toast_success, result.rowCount)
+        }
+
+        is ExportResult.ImportSuccess -> stringResource(
+            R.string.export_toast_import_success,
+            result.groupCount,
+            result.entryCount,
+        )
+
+        is ExportResult.Failure -> stringResource(
+            R.string.export_toast_failure,
+            result.message,
+        )
+
+        null -> null
+    }
     LaunchedEffect(result) {
-        when (result) {
-            is ExportResult.ExportSuccess -> Toast.makeText(
-                context,
-                if (result.isPartial) {
-                    "部分导出成功，共 ${result.rowCount} 条分录；该文件不能用于恢复"
-                } else {
-                    "备份导出成功，共 ${result.rowCount} 条分录"
-                },
-                Toast.LENGTH_LONG,
-            ).show()
-
-            is ExportResult.ImportSuccess -> Toast.makeText(
-                context,
-                "导入成功：${result.groupCount} 个交易组，${result.entryCount} 条分录",
-                Toast.LENGTH_LONG,
-            ).show()
-
-            is ExportResult.Failure -> Toast.makeText(
-                context,
-                "操作失败：${result.message}",
-                Toast.LENGTH_LONG,
-            ).show()
-
-            null -> Unit
+        if (resultToast != null) {
+            Toast.makeText(context, resultToast, Toast.LENGTH_LONG).show()
         }
         if (result != null) {
             viewModel.consumeResult()
@@ -125,13 +125,9 @@ fun ExportRoute(
     if (importUri != null) {
         AlertDialog(
             onDismissRequest = { pendingImportUri = null },
-            title = { Text(text = "确认导入") },
+            title = { Text(text = stringResource(R.string.export_import_confirm_title)) },
             text = {
-                Text(
-                    text = "导入会用备份替换当前账户、分类、往来对象、流水与债务，" +
-                        "要求当前账本没有流水或债务；仅支持“全部”范围导出的 v2 备份。" +
-                        "是否继续？",
-                )
+                Text(text = stringResource(R.string.export_import_confirm_message))
             },
             confirmButton = {
                 TextButton(
@@ -140,12 +136,12 @@ fun ExportRoute(
                         viewModel.startImport(Uri.parse(importUri))
                     },
                 ) {
-                    Text(text = "开始导入")
+                    Text(text = stringResource(R.string.export_import_start))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingImportUri = null }) {
-                    Text(text = "取消")
+                    Text(text = stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -223,7 +219,7 @@ fun ExportScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(title = { Text(text = "导出备份") })
+            TopAppBar(title = { Text(text = stringResource(R.string.export_title)) })
         },
     ) { innerPadding ->
         Column(
@@ -235,7 +231,7 @@ fun ExportScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "导出范围",
+                text = stringResource(R.string.export_range),
                 style = MaterialTheme.typography.titleMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -255,14 +251,14 @@ fun ExportScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     DateField(
-                        label = "开始日期",
+                        label = stringResource(R.string.date_start),
                         date = customStartDate,
                         onClick = { datePickerTarget = DatePickerTarget.START },
                         enabled = !isBusy,
                         modifier = Modifier.weight(1f),
                     )
                     DateField(
-                        label = "结束日期",
+                        label = stringResource(R.string.date_end),
                         date = customEndDate,
                         onClick = { datePickerTarget = DatePickerTarget.END },
                         enabled = !isBusy,
@@ -280,8 +276,7 @@ fun ExportScreen(
 
             if (rangeOption != ExportRangeOption.ALL) {
                 Text(
-                    text = "时间范围导出是部分备份，只包含范围内流水，不能用于导入恢复；" +
-                        "完整备份请选择“全部”。",
+                    text = stringResource(R.string.export_partial_warning),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -290,15 +285,15 @@ fun ExportScreen(
             OutlinedTextField(
                 value = fileName,
                 onValueChange = onFileNameChange,
-                label = { Text(text = "文件名") },
+                label = { Text(text = stringResource(R.string.export_file_name)) },
                 singleLine = true,
                 isError = fileNameBlank,
                 supportingText = {
                     Text(
                         text = if (fileNameBlank) {
-                            "请输入文件名"
+                            stringResource(R.string.export_file_name_required)
                         } else {
-                            "缺少 .csv 后缀时会自动补全"
+                            stringResource(R.string.export_file_name_hint)
                         },
                     )
                 },
@@ -327,9 +322,9 @@ fun ExportScreen(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "正在导出…")
+                    Text(text = stringResource(R.string.export_exporting))
                 } else {
-                    Text(text = "导出")
+                    Text(text = stringResource(R.string.export_start))
                 }
             }
 
@@ -338,9 +333,7 @@ fun ExportScreen(
             }
 
             Text(
-                text = "CSV 为 NiceNote v2 备份格式（UTF-8 带 BOM）：包含账户、分类、" +
-                    "项目、往来对象、债务、交易组与分录；只有“全部”范围的完整备份" +
-                    "可以导入恢复。",
+                text = stringResource(R.string.export_format_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -348,7 +341,7 @@ fun ExportScreen(
             Spacer(modifier = Modifier.size(8.dp))
 
             Text(
-                text = "导入备份",
+                text = stringResource(R.string.export_import_title),
                 style = MaterialTheme.typography.titleMedium,
             )
             OutlinedButton(
@@ -356,7 +349,7 @@ fun ExportScreen(
                 enabled = !isBusy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(text = "选择 CSV 文件导入")
+                Text(text = stringResource(R.string.export_import_select_file))
             }
 
             if (uiState.isImporting) {
@@ -369,15 +362,18 @@ fun ExportScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "正在导入 ${uiState.importProcessedGroups} / " +
-                            "${uiState.importTotalGroups} 个交易组",
+                        text = stringResource(
+                            R.string.export_import_progress,
+                            uiState.importProcessedGroups,
+                            uiState.importTotalGroups,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text(
-                        text = "正在解析 CSV…",
+                        text = stringResource(R.string.export_import_parsing),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -385,9 +381,7 @@ fun ExportScreen(
             }
 
             Text(
-                text = "仅支持 NiceNote v2 完整备份。导入会用备份替换当前账户、分类、" +
-                    "项目、往来对象、流水与债务，并要求当前账本没有流水或债务；" +
-                    "旧版 CSV 与时间范围导出的部分备份不能恢复。",
+                text = stringResource(R.string.export_import_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -441,7 +435,8 @@ private fun DateField(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = date?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: "请选择",
+                text = date?.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                    ?: stringResource(R.string.common_please_select),
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
@@ -470,12 +465,12 @@ private fun ExportDatePickerDialog(
                 },
                 enabled = datePickerState.selectedDateMillis != null,
             ) {
-                Text(text = "确定")
+                Text(text = stringResource(R.string.common_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(R.string.common_cancel))
             }
         },
     ) {
