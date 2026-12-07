@@ -10,9 +10,11 @@ interface SubCategoryRepository {
     fun observeSubCategories(): Flow<List<SubCategory>>
 
     /**
-     * 首次启动补种默认分类；表非空时不做任何事。
+     * 首次安装补种默认分类与细项。
+     * 分类/细项表任一非空时不写入，避免向已有账本追加默认数据；
+     * 插入前按名称查重，重复执行不会产生重复项。
      */
-    suspend fun ensureDefaultSubCategories()
+    suspend fun ensureDefaultData()
 
     /**
      * 新增（[id] 为 null）或更新分类名称/启用状态，并在同一事务内保存细项草稿。

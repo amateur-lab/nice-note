@@ -20,6 +20,8 @@ androidxTestCore = "1.6.1"
 androidxNavigationCompose = "2.8.9"
 # Paging 3 不在锁定表内：取与 Room 2.7.1 同期的保守稳定基线，待 Windows 端验证。
 paging = "3.3.2"
+# DataStore 不在锁定表内：取 1.1.x 末期保守稳定基线，待 Windows 端验证。
+datastore = "1.1.7"
 junit = "4.13.2"
 
 [libraries]
@@ -40,6 +42,7 @@ androidx-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navig
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "androidxNavigationCompose" }
 androidx-paging-runtime = { group = "androidx.paging", name = "paging-runtime", version.ref = "paging" }
 androidx-paging-compose = { group = "androidx.paging", name = "paging-compose", version.ref = "paging" }
+androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }

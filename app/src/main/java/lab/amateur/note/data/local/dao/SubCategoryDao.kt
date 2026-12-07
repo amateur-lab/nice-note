@@ -23,6 +23,10 @@ interface SubCategoryDao {
     @Query("SELECT * FROM sub_categories WHERE id = :id")
     suspend fun getById(id: String): SubCategoryEntity?
 
+    /** 补种默认分类前按名称查重（同一收支类型内名称唯一）。 */
+    @Query("SELECT * FROM sub_categories WHERE type = :type AND name = :name LIMIT 1")
+    suspend fun getByTypeAndName(type: SubCategoryType, name: String): SubCategoryEntity?
+
     @Query("SELECT COUNT(*) FROM sub_categories")
     suspend fun count(): Int
 

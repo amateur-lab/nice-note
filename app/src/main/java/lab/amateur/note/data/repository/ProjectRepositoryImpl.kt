@@ -4,7 +4,6 @@ import androidx.room.withTransaction
 import lab.amateur.note.data.local.NiceNoteDatabase
 import lab.amateur.note.data.local.dao.ProjectDao
 import lab.amateur.note.data.local.dao.TransferGroupDao
-import lab.amateur.note.data.local.defaultProjects
 import lab.amateur.note.data.local.entity.toDomain
 import lab.amateur.note.domain.model.Project
 import lab.amateur.note.domain.repository.ProjectRepository
@@ -20,14 +19,6 @@ class ProjectRepositoryImpl @Inject constructor(
 
     override fun observeProjects(): Flow<List<Project>> =
         projectDao.observeAll().map { entities -> entities.map { it.toDomain() } }
-
-    override suspend fun ensureDefaultProjects() {
-        database.withTransaction {
-            if (projectDao.count() == 0) {
-                projectDao.insertAll(defaultProjects)
-            }
-        }
-    }
 
     override suspend fun deleteProject(id: String): Boolean =
         database.withTransaction {
