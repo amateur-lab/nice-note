@@ -195,11 +195,13 @@ CREATE TABLE projects (
 CREATE INDEX idx_project_sub_category ON projects(sub_category_id);
 ```
 
-数据库当前版本为 4。迁移 3→4 新建 `sub_categories`、`projects` 并补种默认分类/小类：
+数据库当前版本为 4。迁移 3→4 新建 `sub_categories`、`projects` 并补种历史默认分类/小类：
 分类 id 沿用 `food/transport/shopping/other_expense/salary/bonus/other_income`，
-保证历史 `transfer_groups.sub_category_id` 升级后仍可解析名称；默认小类按大类初始化
-（饮食→水果/正餐，交通→地铁/打车，购物→日用品/服饰，工资→月薪，奖金→年终奖等）。
-首次安装由应用启动时在 Room `withTransaction` 内按“分类→小类”顺序补种。
+保证历史 `transfer_groups.sub_category_id` 升级后仍可解析名称；该迁移行为保持不变。
+首次安装由应用启动时读取 DataStore 标记 `has_seeded_default_data`：未补种时在 Room
+`withTransaction` 内按“分类→小类”顺序写入最终定稿版默认数据，并按名称查重；
+补种成功后写入标记，之后删除全部分类/细项也不会在冷启动时重复补种。已有账本
+（分类/细项表非空）仅补写标记，不追加默认数据。
 停用分类/小类只影响记账表单可选范围，历史记录继续展示。
 
 `ledger_entries`：

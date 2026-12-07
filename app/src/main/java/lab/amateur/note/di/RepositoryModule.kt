@@ -8,12 +8,14 @@ import lab.amateur.note.data.repository.ExportRepositoryImpl
 import lab.amateur.note.data.repository.ProjectRepositoryImpl
 import lab.amateur.note.data.repository.SubCategoryRepositoryImpl
 import lab.amateur.note.data.repository.TransactionRepositoryImpl
+import lab.amateur.note.data.settings.SeedStateStore
 import lab.amateur.note.domain.repository.AccountRepository
 import lab.amateur.note.domain.repository.DashboardRepository
 import lab.amateur.note.domain.repository.DebtRepository
 import lab.amateur.note.domain.repository.ExportRepository
 import lab.amateur.note.domain.repository.ImportRepository
 import lab.amateur.note.domain.repository.ProjectRepository
+import lab.amateur.note.domain.repository.SeedStateRepository
 import lab.amateur.note.domain.repository.SubCategoryRepository
 import lab.amateur.note.domain.repository.TransactionRepository
 import dagger.Binds
@@ -63,4 +65,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindProjectRepository(impl: ProjectRepositoryImpl): ProjectRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSeedStateRepository(impl: SeedStateStore): SeedStateRepository
 }

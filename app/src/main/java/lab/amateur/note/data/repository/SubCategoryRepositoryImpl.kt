@@ -5,7 +5,7 @@ import lab.amateur.note.data.local.NiceNoteDatabase
 import lab.amateur.note.data.local.dao.ProjectDao
 import lab.amateur.note.data.local.dao.SubCategoryDao
 import lab.amateur.note.data.local.dao.TransferGroupDao
-import lab.amateur.note.data.local.defaultSubCategories
+import lab.amateur.note.data.local.defaultCategorySeeds
 import lab.amateur.note.data.local.entity.ProjectEntity
 import lab.amateur.note.data.local.entity.SubCategoryEntity
 import lab.amateur.note.data.local.entity.toDomain
@@ -30,10 +30,39 @@ class SubCategoryRepositoryImpl @Inject constructor(
     override fun observeSubCategories(): Flow<List<SubCategory>> =
         subCategoryDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
-    override suspend fun ensureDefaultSubCategories() {
+    override suspend fun ensureDefaultData() {
         database.withTransaction {
-            if (subCategoryDao.count() == 0) {
-                subCategoryDao.insertAll(defaultSubCategories)
+            // 首次安装判定：分类与细项表均为空。已有账本（例如从旧版本升级）不追加默认数据，
+            // 避免在用户数据中混入新默认分类；删除所有分类后的冷启动由 DataStore 标记拦截。
+            if (subCategoryDao.count() > 0 || projectDao.count() > 0) {
+                return@withTransaction
+            }
+
+            // 插入前逐项按名称查重；即使补种被重复触发也不会产生重复分类/细项。
+            defaultCategorySeeds.forEach { seed ->
+                val existing = subCategoryDao.getByTypeAndName(seed.type, seed.name)
+                val categoryId = existing?.id ?: UUID.randomUUID().toString().also { newId ->
+                    subCategoryDao.insert(
+                        SubCategoryEntity(
+                            id = newId,
+                            name = seed.name,
+                            type = seed.type,
+                            enabled = true,
+                        ),
+                    )
+                }
+                seed.projectNames.forEach { projectName ->
+                    if (projectDao.getBySubCategoryAndName(categoryId, projectName) == null) {
+                        projectDao.insert(
+                            ProjectEntity(
+                                id = UUID.randomUUID().toString(),
+                                name = projectName,
+                                subCategoryId = categoryId,
+                                enabled = true,
+                            ),
+                        )
+                    }
+                }
             }
         }
     }

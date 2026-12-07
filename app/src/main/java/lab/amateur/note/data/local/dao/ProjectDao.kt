@@ -26,6 +26,19 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE sub_category_id = :subCategoryId")
     suspend fun getBySubCategoryId(subCategoryId: String): List<ProjectEntity>
 
+    /** 补种默认细项前按所属分类 + 名称查重。 */
+    @Query(
+        """
+        SELECT * FROM projects
+        WHERE sub_category_id = :subCategoryId AND name = :name
+        LIMIT 1
+        """,
+    )
+    suspend fun getBySubCategoryAndName(
+        subCategoryId: String,
+        name: String,
+    ): ProjectEntity?
+
     /**
      * 同一分类下细项名称查重；[excludeId] 非空时排除当前细项自身（重命名场景）。
      */

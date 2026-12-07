@@ -4,8 +4,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import lab.amateur.note.data.local.entity.ProjectEntity
 
 /**
- * 内置默认小类（项目）。id 稳定，便于后续 Excel 导入按名称/大类匹配时复用。
- * 小类隶属于 sub_categories 表中的默认分类。
+ * 历史迁移 3→4 专用默认小类（项目）；首次安装的细项见 DefaultCategorySeeds.kt。
+ * id 稳定，便于后续 Excel 导入按名称/大类匹配时复用。
+ * 小类隶属于 sub_categories 表中的历史默认分类。迁移发布后不得修改本列表。
  */
 val defaultProjects: List<ProjectEntity> = listOf(
     ProjectEntity(id = "food_fruit", name = "水果", subCategoryId = "food", enabled = true),

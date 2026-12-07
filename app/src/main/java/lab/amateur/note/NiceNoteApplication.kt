@@ -1,8 +1,7 @@
 package lab.amateur.note
 
 import android.app.Application
-import lab.amateur.note.domain.usecase.SeedDefaultProjectsUseCase
-import lab.amateur.note.domain.usecase.SeedDefaultSubCategoriesUseCase
+import lab.amateur.note.domain.usecase.SeedDefaultDataUseCase
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -14,22 +13,16 @@ import kotlinx.coroutines.launch
 class NiceNoteApplication : Application() {
 
     @Inject
-    lateinit var seedDefaultSubCategories: SeedDefaultSubCategoriesUseCase
-
-    @Inject
-    lateinit var seedDefaultProjects: SeedDefaultProjectsUseCase
+    lateinit var seedDefaultData: SeedDefaultDataUseCase
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
-        // 迁移 3 -> 4 已补种升级数据库；此处覆盖首次安装（表为空）的场景。
-        // 小类依赖分类存在，必须按顺序补种。
+        // 首次安装补种默认分类与细项；DataStore 标记保证只执行一次。
+        // 分类与细项在同一个事务内写入，顺序由 SeedDefaultDataUseCase 保证。
         applicationScope.launch {
-            runCatching {
-                seedDefaultSubCategories()
-                seedDefaultProjects()
-            }
+            runCatching { seedDefaultData() }
         }
     }
 }
