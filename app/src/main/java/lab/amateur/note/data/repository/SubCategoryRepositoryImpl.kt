@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import lab.amateur.note.data.local.NiceNoteDatabase
 import lab.amateur.note.data.local.dao.ProjectDao
 import lab.amateur.note.data.local.dao.SubCategoryDao
+import lab.amateur.note.data.local.dao.TransferGroupDao
 import lab.amateur.note.data.local.defaultSubCategories
 import lab.amateur.note.data.local.entity.ProjectEntity
 import lab.amateur.note.data.local.entity.SubCategoryEntity
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.map
 class SubCategoryRepositoryImpl @Inject constructor(
     private val subCategoryDao: SubCategoryDao,
     private val projectDao: ProjectDao,
+    private val transferGroupDao: TransferGroupDao,
     private val database: NiceNoteDatabase,
 ) : SubCategoryRepository {
 
@@ -75,6 +77,26 @@ class SubCategoryRepositoryImpl @Inject constructor(
             saveProjects(categoryId = categoryId, drafts = projects)
         }
     }
+
+    override suspend fun deleteSubCategory(id: String): Boolean =
+        database.withTransaction {
+            // 分类被历史流水引用时整笔拒绝。
+            if (transferGroupDao.countBySubCategoryId(id) > 0) {
+                return@withTransaction false
+            }
+            // 细项也可能被单独引用（例如旧数据中分类字段为空）；存在引用则不动任何数据。
+            val projects = projectDao.getBySubCategoryId(id)
+            val projectReferenced = projects.any { project ->
+                transferGroupDao.countByProjectId(project.id) > 0
+            }
+            if (projectReferenced) {
+                return@withTransaction false
+            }
+            projectDao.deleteBySubCategoryId(id)
+            val deleted = subCategoryDao.deleteById(id)
+            check(deleted == 1) { "分类不存在" }
+            true
+        }
 
     private suspend fun saveProjects(
         categoryId: String,

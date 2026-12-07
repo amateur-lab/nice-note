@@ -25,4 +25,10 @@ interface AccountRepository {
         dueDay: Int?,
         enabled: Boolean,
     )
+
+    /**
+     * 物理删除账户。已有分录通过 account_id 引用该账户时返回 false，不删除。
+     * 校验与删除在同一事务内完成。
+     */
+    suspend fun deleteAccount(accountId: String): Boolean
 }

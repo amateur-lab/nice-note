@@ -8,6 +8,8 @@ import lab.amateur.note.domain.model.Project
 import lab.amateur.note.domain.model.ProjectDraft
 import lab.amateur.note.domain.model.SubCategory
 import lab.amateur.note.domain.model.SubCategoryType
+import lab.amateur.note.domain.usecase.DeleteProjectUseCase
+import lab.amateur.note.domain.usecase.DeleteSubCategoryUseCase
 import lab.amateur.note.domain.usecase.GetProjectsUseCase
 import lab.amateur.note.domain.usecase.GetSubCategoriesUseCase
 import lab.amateur.note.domain.usecase.SaveSubCategoryUseCase
@@ -23,7 +25,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * 分类编辑器中的细项草稿。id 为 null 表示新增；已有细项不可删除，只能改名或停用。
+ * 分类编辑器中的细项草稿。id 为 null 表示新增；已有细项只能改名、停用，
+ * 或在其无历史流水引用时物理删除。
  */
 data class ProjectEditorState(
     val id: String? = null,
@@ -46,12 +49,21 @@ data class CategoryManagementUiState(
     val editor: CategoryEditorState? = null,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
+    /** 一次性 Toast 文案；消费后清空。 */
+    val message: String? = null,
+    /** 已确认存在历史流水引用的分类 id，删除按钮置灰。 */
+    val blockedCategoryDeleteIds: Set<String> = emptySet(),
+    /** 已确认存在历史流水引用的细项 id，删除按钮置灰。 */
+    val blockedProjectDeleteIds: Set<String> = emptySet(),
 )
 
 private data class CategoryManagementActionState(
     val editor: CategoryEditorState? = null,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
+    val message: String? = null,
+    val blockedCategoryDeleteIds: Set<String> = emptySet(),
+    val blockedProjectDeleteIds: Set<String> = emptySet(),
 )
 
 @HiltViewModel
@@ -59,6 +71,8 @@ class CategoryManagementViewModel @Inject constructor(
     getSubCategories: GetSubCategoriesUseCase,
     getProjects: GetProjectsUseCase,
     private val saveSubCategory: SaveSubCategoryUseCase,
+    private val deleteSubCategoryUseCase: DeleteSubCategoryUseCase,
+    private val deleteProjectUseCase: DeleteProjectUseCase,
 ) : ViewModel() {
 
     private val actionState = MutableStateFlow(CategoryManagementActionState())
@@ -75,6 +89,9 @@ class CategoryManagementViewModel @Inject constructor(
             editor = action.editor,
             isSaving = action.isSaving,
             errorMessage = action.errorMessage,
+            message = action.message,
+            blockedCategoryDeleteIds = action.blockedCategoryDeleteIds,
+            blockedProjectDeleteIds = action.blockedProjectDeleteIds,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -153,7 +170,7 @@ class CategoryManagementViewModel @Inject constructor(
         actionState.update { state ->
             val editor = state.editor ?: return@update state
             val target = editor.projects.getOrNull(index) ?: return@update state
-            // 已有细项只允许停用，不做物理删除；仅移除本次新增的草稿行。
+            // 已有细项走带引用校验的删除流程；这里只移除本次新增的草稿行。
             if (target.id != null) return@update state
             state.copy(
                 editor = editor.copy(
@@ -239,6 +256,85 @@ class CategoryManagementViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * 物理删除分类（含其下无引用的细项）。
+     * 存在历史流水引用时不删除，Toast 提示并把该行删除按钮置灰。
+     */
+    fun deleteCategory(category: SubCategory) {
+        if (actionState.value.isSaving) return
+        viewModelScope.launch {
+            actionState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                val deleted = deleteSubCategoryUseCase(category.id)
+                actionState.update { state ->
+                    if (deleted) {
+                        state.copy(isSaving = false)
+                    } else {
+                        state.copy(
+                            isSaving = false,
+                            blockedCategoryDeleteIds =
+                                state.blockedCategoryDeleteIds + category.id,
+                            message = "该分类下已有历史流水，无法删除，请使用停用",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionState.update {
+                    it.copy(isSaving = false, message = "删除失败，请重试")
+                }
+            }
+        }
+    }
+
+    /**
+     * 物理删除细项。存在历史流水引用时不删除，Toast 提示并把删除按钮置灰。
+     * 删除成功后同步从编辑器中移除该细项，避免保存编辑器时引用已删除数据。
+     */
+    fun deleteProject(projectId: String) {
+        if (actionState.value.isSaving) return
+        viewModelScope.launch {
+            actionState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                val deleted = deleteProjectUseCase(projectId)
+                actionState.update { state ->
+                    if (deleted) {
+                        val editor = state.editor
+                        state.copy(
+                            isSaving = false,
+                            editor = editor?.let {
+                                it.copy(
+                                    projects = it.projects.filterNot { project ->
+                                        project.id == projectId
+                                    },
+                                )
+                            },
+                        )
+                    } else {
+                        state.copy(
+                            isSaving = false,
+                            blockedProjectDeleteIds =
+                                state.blockedProjectDeleteIds + projectId,
+                            message = "该细项下已有历史流水，无法删除，请使用停用",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionState.update {
+                    it.copy(isSaving = false, message = "删除失败，请重试")
+                }
+            }
+        }
+    }
+
+    /** Toast 展示后清空一次性消息，避免重组或旋转屏幕时重复弹出。 */
+    fun consumeMessage() {
+        actionState.update { it.copy(message = null) }
     }
 
     /**

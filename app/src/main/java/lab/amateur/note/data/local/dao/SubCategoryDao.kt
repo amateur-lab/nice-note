@@ -52,6 +52,10 @@ interface SubCategoryDao {
     @Query("UPDATE sub_categories SET name = :name, enabled = :enabled WHERE id = :id")
     suspend fun update(id: String, name: String, enabled: Boolean): Int
 
+    /** 物理删除分类；调用方须先确认无交易组引用并删除其下细项。 */
+    @Query("DELETE FROM sub_categories WHERE id = :id")
+    suspend fun deleteById(id: String): Int
+
     /** v2 备份恢复前清空分类；项目需先删除。 */
     @Query("DELETE FROM sub_categories")
     suspend fun deleteAll(): Int

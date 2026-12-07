@@ -48,6 +48,10 @@ interface AccountDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(accounts: List<AccountEntity>)
 
+    /** 物理删除账户；调用方须先确认无分录引用。 */
+    @Query("DELETE FROM accounts WHERE id = :id")
+    suspend fun deleteById(id: String): Int
+
     /** v2 备份恢复前清空现有账户；调用方必须在空流水事务内执行。 */
     @Query("DELETE FROM accounts")
     suspend fun deleteAll(): Int
