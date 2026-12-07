@@ -1,5 +1,6 @@
 package lab.amateur.note.presentation.category
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -32,12 +34,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -58,6 +63,14 @@ fun CategoryManagementRoute(
     viewModel: CategoryManagementViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LaunchedEffect(uiState.message) {
+        uiState.message?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            viewModel.consumeMessage()
+        }
+    }
 
     CategoryManagementScreen(
         uiState = uiState,
@@ -73,6 +86,8 @@ fun CategoryManagementRoute(
         onDismissEditor = viewModel::dismissEditor,
         onSaveEditor = viewModel::saveEditor,
         onEnabledChange = viewModel::setEnabled,
+        onDeleteCategory = viewModel::deleteCategory,
+        onDeleteProject = viewModel::deleteProject,
     )
 }
 
@@ -92,10 +107,15 @@ fun CategoryManagementScreen(
     onDismissEditor: () -> Unit = {},
     onSaveEditor: () -> Unit = {},
     onEnabledChange: (SubCategory, Boolean) -> Unit = { _, _ -> },
+    onDeleteCategory: (SubCategory) -> Unit = {},
+    onDeleteProject: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedTabIndex by rememberSaveable { mutableStateOf(0) }
     val selectedType = categoryTabs[selectedTabIndex]
+    // 二次确认弹窗目标；确认后才真正执行删除与引用校验。
+    var categoryPendingDelete by remember { mutableStateOf<SubCategory?>(null) }
+    var projectPendingDelete by remember { mutableStateOf<ProjectEditorState?>(null) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -156,9 +176,11 @@ fun CategoryManagementScreen(
                     categories = uiState.categories.filter { it.type == selectedType },
                     projectsByCategory = uiState.projects.groupBy { it.subCategoryId },
                     isSaving = uiState.isSaving,
+                    blockedDeleteIds = uiState.blockedCategoryDeleteIds,
                     globalError = uiState.errorMessage.takeIf { uiState.editor == null },
                     onEdit = onEdit,
                     onEnabledChange = onEnabledChange,
+                    onDeleteRequest = { categoryPendingDelete = it },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -177,8 +199,32 @@ fun CategoryManagementScreen(
             onProjectEnabledChange = onEditorProjectEnabledChange,
             onAddProjectRow = onAddProjectRow,
             onRemoveProjectRow = onRemoveProjectRow,
+            blockedProjectDeleteIds = uiState.blockedProjectDeleteIds,
+            onDeleteProjectRequest = { projectPendingDelete = it },
             onDismiss = onDismissEditor,
             onSave = onSaveEditor,
+        )
+    }
+
+    categoryPendingDelete?.let { category ->
+        DeleteConfirmDialog(
+            targetName = category.name,
+            onConfirm = {
+                categoryPendingDelete = null
+                onDeleteCategory(category)
+            },
+            onDismiss = { categoryPendingDelete = null },
+        )
+    }
+
+    projectPendingDelete?.let { project ->
+        DeleteConfirmDialog(
+            targetName = project.name,
+            onConfirm = {
+                projectPendingDelete = null
+                project.id?.let(onDeleteProject)
+            },
+            onDismiss = { projectPendingDelete = null },
         )
     }
 }
@@ -188,9 +234,11 @@ private fun CategoryList(
     categories: List<SubCategory>,
     projectsByCategory: Map<String, List<Project>>,
     isSaving: Boolean,
+    blockedDeleteIds: Set<String>,
     globalError: String?,
     onEdit: (SubCategory) -> Unit,
     onEnabledChange: (SubCategory, Boolean) -> Unit,
+    onDeleteRequest: (SubCategory) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -230,8 +278,10 @@ private fun CategoryList(
                     category = category,
                     projects = projectsByCategory[category.id].orEmpty(),
                     isSaving = isSaving,
+                    deleteBlocked = category.id in blockedDeleteIds,
                     onEdit = { onEdit(category) },
                     onEnabledChange = { onEnabledChange(category, it) },
+                    onDeleteRequest = { onDeleteRequest(category) },
                 )
             }
         }
@@ -243,8 +293,10 @@ private fun CategoryRow(
     category: SubCategory,
     projects: List<Project>,
     isSaving: Boolean,
+    deleteBlocked: Boolean,
     onEdit: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
+    onDeleteRequest: () -> Unit,
 ) {
     val summary = buildList {
         if (!category.enabled) add("已停用")
@@ -287,7 +339,47 @@ private fun CategoryRow(
             onCheckedChange = onEnabledChange,
             enabled = !isSaving,
         )
+        IconButton(
+            onClick = onDeleteRequest,
+            enabled = !isSaving && !deleteBlocked,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "删除分类",
+                tint = if (deleteBlocked || isSaving) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
+        }
     }
+}
+
+@Composable
+private fun DeleteConfirmDialog(
+    targetName: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "确认删除") },
+        text = { Text(text = "确定要永久删除「$targetName」吗？删除后无法恢复。") },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = "删除",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "取消")
+            }
+        },
+    )
 }
 
 @Composable
@@ -301,6 +393,8 @@ private fun CategoryEditorDialog(
     onProjectEnabledChange: (Int, Boolean) -> Unit,
     onAddProjectRow: () -> Unit,
     onRemoveProjectRow: (Int) -> Unit,
+    blockedProjectDeleteIds: Set<String>,
+    onDeleteProjectRequest: (ProjectEditorState) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -378,6 +472,8 @@ private fun CategoryEditorDialog(
                             modifier = Modifier.weight(1f),
                         )
                         if (project.id != null) {
+                            val deleteBlocked =
+                                project.id?.let { it in blockedProjectDeleteIds } == true
                             Switch(
                                 checked = project.enabled,
                                 onCheckedChange = {
@@ -385,6 +481,20 @@ private fun CategoryEditorDialog(
                                 },
                                 enabled = !isSaving,
                             )
+                            IconButton(
+                                onClick = { onDeleteProjectRequest(project) },
+                                enabled = !isSaving && !deleteBlocked,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "删除细项",
+                                    tint = if (deleteBlocked || isSaving) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                )
+                            }
                         } else {
                             IconButton(
                                 onClick = { onRemoveProjectRow(index) },

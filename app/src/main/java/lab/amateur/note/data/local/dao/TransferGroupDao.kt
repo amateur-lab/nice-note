@@ -29,6 +29,14 @@ interface TransferGroupDao {
     @Query("SELECT COUNT(*) FROM transfer_groups")
     suspend fun count(): Int
 
+    /** 物理删除分类前的引用校验：是否有交易组引用该分类。 */
+    @Query("SELECT COUNT(*) FROM transfer_groups WHERE sub_category_id = :subCategoryId")
+    suspend fun countBySubCategoryId(subCategoryId: String): Int
+
+    /** 物理删除细项前的引用校验：是否有交易组引用该细项。 */
+    @Query("SELECT COUNT(*) FROM transfer_groups WHERE project_id = :projectId")
+    suspend fun countByProjectId(projectId: String): Int
+
     @Query("DELETE FROM transfer_groups WHERE id = :id")
     suspend fun deleteById(id: String): Int
 

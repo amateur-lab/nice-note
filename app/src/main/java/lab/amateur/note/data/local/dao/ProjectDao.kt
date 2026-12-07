@@ -22,6 +22,10 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun getById(id: String): ProjectEntity?
 
+    /** 删除分类时读取其下全部细项，用于逐项做引用校验。 */
+    @Query("SELECT * FROM projects WHERE sub_category_id = :subCategoryId")
+    suspend fun getBySubCategoryId(subCategoryId: String): List<ProjectEntity>
+
     /**
      * 同一分类下细项名称查重；[excludeId] 非空时排除当前细项自身（重命名场景）。
      */
@@ -47,6 +51,14 @@ interface ProjectDao {
 
     @Query("UPDATE projects SET name = :name, enabled = :enabled WHERE id = :id")
     suspend fun update(id: String, name: String, enabled: Boolean): Int
+
+    /** 物理删除细项；调用方须先确认无交易组引用。 */
+    @Query("DELETE FROM projects WHERE id = :id")
+    suspend fun deleteById(id: String): Int
+
+    /** 物理删除分类下全部细项；调用前须逐项确认无交易组引用。 */
+    @Query("DELETE FROM projects WHERE sub_category_id = :subCategoryId")
+    suspend fun deleteBySubCategoryId(subCategoryId: String): Int
 
     /** v2 备份恢复前清空项目；必须先于分类删除。 */
     @Query("DELETE FROM projects")

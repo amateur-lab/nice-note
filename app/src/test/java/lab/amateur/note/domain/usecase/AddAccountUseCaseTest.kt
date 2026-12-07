@@ -73,5 +73,7 @@ class AddAccountUseCaseTest {
             dueDay: Int?,
             enabled: Boolean,
         ) = Unit
+
+        override suspend fun deleteAccount(accountId: String): Boolean = false
     }
 }

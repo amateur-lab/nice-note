@@ -104,4 +104,15 @@ class AccountRepositoryImpl @Inject constructor(
             check(updated == 1) { "账户不存在" }
         }
     }
+
+    override suspend fun deleteAccount(accountId: String): Boolean =
+        database.withTransaction {
+            // 有历史流水时为保证账单完整拒绝物理删除，用户应改用停用。
+            if (ledgerEntryDao.countByAccountId(accountId) > 0) {
+                return@withTransaction false
+            }
+            val deleted = accountDao.deleteById(accountId)
+            check(deleted == 1) { "账户不存在" }
+            true
+        }
 }

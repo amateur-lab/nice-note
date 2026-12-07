@@ -95,6 +95,10 @@ interface LedgerEntryDao {
     @Query("SELECT COUNT(*) FROM ledger_entries")
     suspend fun count(): Int
 
+    /** 物理删除账户前的引用校验：是否有分录引用该账户。 */
+    @Query("SELECT COUNT(*) FROM ledger_entries WHERE account_id = :accountId")
+    suspend fun countByAccountId(accountId: String): Int
+
     @Query("DELETE FROM ledger_entries WHERE group_id = :groupId")
     suspend fun deleteByGroupId(groupId: String): Int
 }

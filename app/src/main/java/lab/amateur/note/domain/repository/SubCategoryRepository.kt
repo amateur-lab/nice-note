@@ -26,4 +26,11 @@ interface SubCategoryRepository {
         enabled: Boolean,
         projects: List<ProjectDraft> = emptyList(),
     )
+
+    /**
+     * 物理删除分类及其下细项。
+     * 分类本身或其任一细项被交易组引用时返回 false，且不删除任何数据；
+     * 无引用时先级联删除细项，再删除分类。整个校验与删除在同一事务内完成。
+     */
+    suspend fun deleteSubCategory(id: String): Boolean
 }

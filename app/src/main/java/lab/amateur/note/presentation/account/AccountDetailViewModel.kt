@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import lab.amateur.note.domain.exception.DuplicateAccountNameException
 import lab.amateur.note.domain.model.Account
 import lab.amateur.note.domain.model.AccountLedgerEntry
+import lab.amateur.note.domain.usecase.DeleteAccountUseCase
 import lab.amateur.note.domain.usecase.GetAccountDetailUseCase
 import lab.amateur.note.domain.usecase.UpdateAccountUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,12 +27,25 @@ data class AccountDetailUiState(
     val isEditorVisible: Boolean = false,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
+    val isDeleteDialogVisible: Boolean = false,
+    val isDeleting: Boolean = false,
+    /** 已确认该账户有流水引用，删除按钮置灰。 */
+    val deleteBlocked: Boolean = false,
+    /** 一次性 Toast 文案；消费后清空。 */
+    val message: String? = null,
+    /** 删除成功事件；界面据此返回上一页。 */
+    val isDeleted: Boolean = false,
 )
 
 private data class AccountDetailActionState(
     val isEditorVisible: Boolean = false,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
+    val isDeleteDialogVisible: Boolean = false,
+    val isDeleting: Boolean = false,
+    val deleteBlocked: Boolean = false,
+    val message: String? = null,
+    val isDeleted: Boolean = false,
 )
 
 @HiltViewModel
@@ -39,6 +53,7 @@ class AccountDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     getAccountDetail: GetAccountDetailUseCase,
     private val updateAccount: UpdateAccountUseCase,
+    private val deleteAccountUseCase: DeleteAccountUseCase,
 ) : ViewModel() {
 
     private val accountId: String = checkNotNull(savedStateHandle.get<String>("accountId")) {
@@ -58,6 +73,11 @@ class AccountDetailViewModel @Inject constructor(
             isEditorVisible = action.isEditorVisible,
             isSaving = action.isSaving,
             errorMessage = action.errorMessage,
+            isDeleteDialogVisible = action.isDeleteDialogVisible,
+            isDeleting = action.isDeleting,
+            deleteBlocked = action.deleteBlocked,
+            message = action.message,
+            isDeleted = action.isDeleted,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -110,5 +130,62 @@ class AccountDetailViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun onDeleteClick() {
+        if (actionState.value.isDeleting || actionState.value.deleteBlocked) return
+        actionState.update {
+            it.copy(isDeleteDialogVisible = true, message = null)
+        }
+    }
+
+    fun onDismissDeleteDialog() {
+        if (actionState.value.isDeleting) return
+        actionState.update { it.copy(isDeleteDialogVisible = false) }
+    }
+
+    /**
+     * 物理删除账户。存在历史流水时不删除，Toast 提示并把删除按钮置灰；
+     * 删除成功后置位 [AccountDetailUiState.isDeleted]，由界面返回上一页。
+     */
+    fun deleteAccount() {
+        if (actionState.value.isDeleting || actionState.value.isDeleted) return
+        viewModelScope.launch {
+            actionState.update { it.copy(isDeleting = true, message = null) }
+            try {
+                val deleted = deleteAccountUseCase(accountId)
+                actionState.update { state ->
+                    if (deleted) {
+                        state.copy(
+                            isDeleting = false,
+                            isDeleteDialogVisible = false,
+                            isDeleted = true,
+                        )
+                    } else {
+                        state.copy(
+                            isDeleting = false,
+                            isDeleteDialogVisible = false,
+                            deleteBlocked = true,
+                            message = "该账户下已有流水记录，为保证账单完整，无法删除，请使用停用",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                actionState.update {
+                    it.copy(
+                        isDeleting = false,
+                        isDeleteDialogVisible = false,
+                        message = "删除失败，请重试",
+                    )
+                }
+            }
+        }
+    }
+
+    /** Toast 展示后清空一次性消息，避免重组或旋转屏幕时重复弹出。 */
+    fun consumeMessage() {
+        actionState.update { it.copy(message = null) }
     }
 }

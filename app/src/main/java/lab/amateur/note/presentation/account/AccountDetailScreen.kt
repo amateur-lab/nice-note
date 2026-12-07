@@ -1,5 +1,6 @@
 package lab.amateur.note.presentation.account
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -25,9 +28,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -51,6 +56,19 @@ fun AccountDetailRoute(
     viewModel: AccountDetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LaunchedEffect(uiState.message) {
+        uiState.message?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            viewModel.consumeMessage()
+        }
+    }
+
+    // 账户已物理删除：返回上一页，避免停留在“账户不存在”的空详情页。
+    LaunchedEffect(uiState.isDeleted) {
+        if (uiState.isDeleted) onBack()
+    }
 
     AccountDetailScreen(
         uiState = uiState,
@@ -58,6 +76,9 @@ fun AccountDetailRoute(
         onEditClick = viewModel::onEditClick,
         onDismissEditor = viewModel::onDismissEditor,
         onSaveAccount = viewModel::saveAccount,
+        onDeleteClick = viewModel::onDeleteClick,
+        onDismissDeleteDialog = viewModel::onDismissDeleteDialog,
+        onConfirmDelete = viewModel::deleteAccount,
     )
 }
 
@@ -69,6 +90,9 @@ fun AccountDetailScreen(
     onEditClick: () -> Unit = {},
     onDismissEditor: () -> Unit = {},
     onSaveAccount: (String, Long?, Int?, Int?, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onDeleteClick: () -> Unit = {},
+    onDismissDeleteDialog: () -> Unit = {},
+    onConfirmDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val account = uiState.account
@@ -90,6 +114,20 @@ fun AccountDetailScreen(
                     if (account != null) {
                         TextButton(onClick = onEditClick) {
                             Text(text = "编辑")
+                        }
+                        IconButton(
+                            onClick = onDeleteClick,
+                            enabled = !uiState.isDeleting && !uiState.deleteBlocked,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "删除账户",
+                                tint = if (uiState.deleteBlocked || uiState.isDeleting) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
                         }
                     }
                 },
@@ -124,6 +162,35 @@ fun AccountDetailScreen(
             errorMessage = uiState.errorMessage,
             onDismiss = onDismissEditor,
             onConfirm = onSaveAccount,
+        )
+    }
+
+    if (account != null && uiState.isDeleteDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { if (!uiState.isDeleting) onDismissDeleteDialog() },
+            title = { Text(text = "删除账户") },
+            text = {
+                Text(text = "确定要永久删除「${account.name}」吗？删除后无法恢复。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = onConfirmDelete,
+                    enabled = !uiState.isDeleting,
+                ) {
+                    Text(
+                        text = if (uiState.isDeleting) "删除中…" else "删除",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDeleteDialog,
+                    enabled = !uiState.isDeleting,
+                ) {
+                    Text(text = "取消")
+                }
+            },
         )
     }
 }
